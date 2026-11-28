@@ -26,9 +26,14 @@ func TestMetricsAndHealthJSON(t *testing.T) {
 	if hj.Code != 200 {
 		t.Fatalf("health json = %d", hj.Code)
 	}
-	var body map[string]string
+	var body map[string]any
 	if err := json.Unmarshal(hj.Body.Bytes(), &body); err != nil || body["status"] != "ok" {
 		t.Fatalf("health body = %s, err = %v", hj.Body.String(), err)
+	}
+	for _, key := range []string{"version", "uptime_seconds", "budget_bytes", "rate_per_min", "csp_reports"} {
+		if _, ok := body[key]; !ok {
+			t.Fatalf("health json missing %s", key)
+		}
 	}
 }
 

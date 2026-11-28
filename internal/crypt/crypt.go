@@ -87,6 +87,9 @@ func GenerateKey() ([]byte, error) {
 
 // EncodeKey/DecodeKey map raw keys to fragment-safe base64url.
 func EncodeKey(k []byte) string { return b64uEncode(k) }
+
+// EncodeBytes encodes arbitrary bytes for structured CLI output.
+func EncodeBytes(b []byte) string { return b64uEncode(b) }
 func DecodeKey(s string) ([]byte, error) {
 	k, err := b64uDecode(s)
 	if err != nil || len(k) != keyBytes {

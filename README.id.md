@@ -59,6 +59,9 @@
 | **Rahasia file hingga 2 MB** | Nama file ikut terenkripsi bersama file-nya |
 | **Kedaluwarsa yang bisa diatur** | 10 menit, 1 jam, 24 jam atau 7 hari |
 | **Batas dibuka** | Sekali baca secara default; opsional hingga 1 sampai 10 kali |
+| **Kunci terbagi** | Membutuhkan M dari N bagian untuk membaca; setiap penerima mendapat satu link |
+| **Beberapa file** | Enkripsi dan kirim beberapa file dalam satu link |
+| **Kode QR** | QR hingga versi 10; link panjang menampilkan fallback yang bisa disalin |
 
 ### Keamanan
 
@@ -68,6 +71,10 @@
 | **Kunci passphrase opsional** | PBKDF2-HMAC-SHA256, 600.000 iterasi; link saja tidak berguna tanpa passphrase |
 | **Kegagalan seragam** | Id tidak ada, sudah dibaca, kedaluwarsa, atau tidak valid semuanya mengembalikan `404` yang sama |
 | **Burn atomik** | Baca dan hapus dalam satu lock; pembaca bersamaan tidak bisa berdua menang |
+| **Token pemilik** | Token entropi tinggi untuk status, revoke, extend, dan rotate; hanya hash-nya yang disimpan |
+| **Receipt bertanda tangan** | HMAC-SHA256 plus id event, urutan, dan timestamp pada setiap notifikasi |
+| **Hash audit** | Hash pendek opsional dari id drop di log, bukan id penuh |
+| **Endpoint laporan CSP** | Menerima laporan kebijakan hanya sebagai counter, bukan isi laporan |
 
 ### Privasi
 
@@ -85,6 +92,11 @@
 | **CLI `deadrop`** | Pipa rahasia dari terminal dan dapatkan link kembali |
 | **Baca lalu burn** | `deadrop get <url>` mendekripsi, mencetak atau menyimpan file, lalu membakar drop |
 | **Format kompatibel web** | Link buatan CLI terbuka di UI web, dan sebaliknya |
+| **Pemecahan kunci** | `-shares N -threshold M` mencetak N link; berikan beberapa link ke `deadrop get` |
+| **Output terstruktur** | `--json` pada create, get, status, revoke, extend, dan rotate |
+| **Batch create** | `deadrop batch <jsonl-file>` mencetak satu hasil per baris input |
+| **Prompt passphrase** | `-passphrase-prompt` membaca passphrase tanpa echo terminal |
+| **Dry run dan completion** | `-dry-run`, `deadrop config`, dan `deadrop completion <shell>` |
 
 ### Hosting
 
@@ -97,6 +109,14 @@
 | **Webhook read-receipt** | -webhook / CACHE22_WEBHOOK_URL opsional; POST setiap read; anti-SSRF |
 | **Telegram read receipt** | -telegram-bot-token + -telegram-chat-id opsional; pesan push via Telegram Bot API |
 | **Rate limiting per IP** | Token bucket bawaan, disetel lewat flag atau env |
+| **Limit per endpoint** | Kuota terpisah untuk create, read, dan endpoint pemilik |
+| **Pemeriksaan config** | `cache22 check` memvalidasi flag, env, dan URL webhook sebelum start |
+| **Backup dan restore** | `cache22 backup <db> <out>` dan `cache22 restore <src> <dst>` |
+| **Filter notifikasi** | `CACHE22_NOTIFY_EVENTS` memilih event yang dikirim |
+| **Retry webhook** | Hingga 10 retry terbatas dengan backoff singkat |
+| **Receipt SMTP** | Notifikasi email opsional lewat `CACHE22_SMTP_*` |
+| **Shell offline** | PWA opsional menyimpan shell UI, bukan halaman drop atau respons API |
+| **Skrip tunnel gratis** | `scripts/tunnel.sh` atau `scripts/tunnel.ps1` mengekspos localhost tanpa kartu |
 
 ### Antarmuka
 
@@ -105,6 +125,8 @@
 | **UI bilingual** | English dan Indonesia, dideteksi dari browser |
 | **Gelap dan terang** | Mengikuti skema warna sistem |
 | **Responsif** | Berjalan di ponsel dan desktop |
+| **Sepuluh bahasa UI** | English, Indonesia, Jerman, Portugis, Arab, Korea, Hindi, Spanyol, Prancis, dan Jepang |
+| **Kontrol aksesibel** | Fokus terlihat, status aria-live, dan shortcut keyboard |
 
 ---
 
@@ -187,14 +209,21 @@ make build     # bin/cache22 dan bin/deadrop
 ./bin/cache22  # mendengarkan di :8080
 ```
 
-### Opsi C: Render.com (satu klik, gratis)
+### Opsi C: Render.com (hosting, mungkin perlu pembayaran)
 
-Repo ini menyertakan Blueprint `render.yaml`. Buka https://render.com/deploy?repo=https://github.com/nekonaru/cache22, masuk, lalu setujui blueprint-nya. Render membangun Dockerfile menjadi free web service; `/healthz` dipakai sebagai health check.
+Repo ini menyertakan Blueprint `render.yaml`. Buka https://render.com/deploy?repo=https://github.com/nekonaru/cache22, masuk, lalu setujui blueprint. Render membangun Dockerfile menjadi web service; `/healthz` dipakai sebagai health check. Render dapat meminta pembayaran atau kartu sebelum deploy pertama.
 
-Free plan punya filesystem yang ephemeral, jadi servis berjalan dengan `-data -` (penyimpanan in-memory murni). Setelah deploy pertama, set `CACHE22_BASE_URL` ke URL servismu (misalnya `https://cache22-xxxx.onrender.com`) di menu **Environment**, karena link yang dibuat menyertakannya.
+Servis berjalan dengan `-data -` (penyimpanan memori murni). Setelah deploy pertama, set `CACHE22_BASE_URL` ke URL servismu (misalnya `https://cache22-xxxx.onrender.com`) di menu **Environment**, karena link buatan menyisipkan URL itu.
 
 > [!NOTE]
-> Render free services tidur setelah 15 menit tanpa traffic dan perlu sekitar satu menit untuk bangun pada request berikutnya. Kunjungan pertama setelah idle bisa lambat.
+> Paket gratis akan tidur setelah tidak ada trafik dan butuh sekitar satu menit untuk bangun. Kunjungan pertama setelah tidur bisa lambat.
+
+### Opsi D: URL publik sementara tanpa kartu
+
+Pasang `cloudflared`, jalankan Cache22 di lokal, lalu jalankan `scripts/tunnel.sh` atau `scripts/tunnel.ps1` di Windows. Tunnel mencetak URL https yang menuju server lokalmu.
+
+> [!NOTE]
+> URL tunnel berubah setiap restart dan hanya berjalan saat komputer serta server tetap menyala.
 
 ---
 
@@ -218,7 +247,11 @@ Free plan punya filesystem yang ephemeral, jadi servis berjalan dengan `-data -`
 - **Kunci dengan passphrase**: aktifkan toggle, lalu bagikan passphrase lewat kanal lain. Link saja tidak berguna tanpa itu.
 - **Batasi dibuka**: ubah "Max opens" dari 1 menjadi 10.
 - **Dari terminal**: `echo "db-password: hunter2" | deadrop` mencetak link.
-- **Baca lagi**: `deadrop get <url>` mencetak rahasia teks atau menyimpan file dengan izin `0600`.
+- **Baca kembali**: `deadrop get <url>` mencetak rahasia teks atau menyimpan file dengan izin `0600`.
+- **Bagikan rahasia**: aktifkan **Split key**, pilih M bagian dan N penerima, lalu kirim setiap link ke orang berbeda. M link mana pun menyusun kembali kuncinya.
+- **Kontrol drop**: pakai `deadrop status`, `revoke`, `extend`, atau `rotate <url>` dengan `CACHE22_OWNER_TOKEN`.
+- **Cek dan backup**: jalankan `cache22 check` sebelum start dan `cache22 backup <db> <out>` untuk file bbolt.
+- **Ekspos sementara**: jalankan `scripts/tunnel.sh` setelah memasang `cloudflared`; URL berubah tiap restart.
 
 ---
 
@@ -232,6 +265,10 @@ Free plan punya filesystem yang ephemeral, jadi servis berjalan dengan `-data -`
 | `GET /api/drops/{id}/status` | Status pemilik dengan `Authorization: Bearer <owner_token>` |
 | `POST /api/drops/{id}/revoke` | Revokasi pemilik dengan header yang sama |
 | `POST /api/drops/{id}/extend` | Perpanjangan TTL sekali dengan body JSON `ttl` |
+| `POST /api/drops/{id}/rotate` | Rotasi token pemilik dengan `Authorization: Bearer <old_token>`; token baru dikembalikan sekali |
+| `POST /csp-report` | Menerima laporan kebijakan dan mengembalikan `204`; hanya counter yang disimpan |
+| `GET /healthz?format=json` | Health JSON berisi versi, uptime, limit, dan counter |
+| `GET /sw.js`, `GET /manifest.webmanifest` | Aset shell PWA saat `-pwa` aktif |
 | `GET /metrics` | Counter Prometheus dengan `Authorization: Bearer <metrics_token>` |
 | `GET /healthz` | Health check. Mengembalikan `200 ok` |
 
@@ -256,10 +293,24 @@ Free plan punya filesystem yang ephemeral, jadi servis berjalan dengan `-data -`
 | `-telegram-bot-token` | `CACHE22_TELEGRAM_BOT_TOKEN` | _(kosong)_ |
 | `-telegram-chat-id` | `CACHE22_TELEGRAM_CHAT_ID` | _(kosong)_ |
 | `-notify-secret` | `CACHE22_NOTIFY_SECRET` | _(kosong)_ |
+| `-notify-events` | `CACHE22_NOTIFY_EVENTS` | `drop.created,drop.read,drop.revoked,drop.expired` |
+| `-webhook-retries` | `CACHE22_WEBHOOK_RETRIES` | `2` |
+| `-rate-create` | `CACHE22_RATE_CREATE` | `0` (pakai rate-per-min) |
+| `-rate-read` | `CACHE22_RATE_READ` | `0` (pakai rate-per-min) |
+| `-rate-status` | `CACHE22_RATE_STATUS` | `0` (pakai rate-per-min) |
+| `-pwa` | `CACHE22_PWA` | `false` |
+| `-audit-hash` | `CACHE22_AUDIT_HASH` | `false` |
+| `-smtp-host` | `CACHE22_SMTP_HOST` | _(kosong)_ |
+| `-smtp-port` | `CACHE22_SMTP_PORT` | `587` |
+| `-smtp-from` | `CACHE22_SMTP_FROM` | _(kosong)_ |
+| `-smtp-to` | `CACHE22_SMTP_TO` | _(kosong)_ |
+| `-smtp-user` | `CACHE22_SMTP_USER` | _(kosong)_ |
+| `-smtp-pass` | `CACHE22_SMTP_PASS` | _(kosong)_ |
+| `-smtp-tls` | `CACHE22_SMTP_TLS` | `false` |
 
 `-trust-proxy` membuat server mempercayai `X-Forwarded-For` untuk rate limiting; aktifkan hanya di belakang reverse proxy yang tepercaya. Semua respons membawa `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex`, dan `Content-Security-Policy` ketat dengan nonce per request.
 
-`-webhook` mengirim POST notifikasi read-receipt ke URL tersebut setiap kali drop dibaca. Isinya JSON: `{"event":"drop.read","id":"...","kind":"text","reads_left":0,"read_at":"..."}`. URL divalidasi sebelum setiap pengiriman: host harus publik dan tidak boleh ada alamat hasil resolve yang private, loopback, link-local, atau multicast. Jika tidak, dilewati dengan error log. Isinya tidak pernah memuat ciphertext, kunci, atau payload.
+`-webhook` mengirim POST notifikasi read-receipt ke URL tersebut setiap kali drop dibaca. Isinya JSON: `{"event":"drop.read","id":"...","kind":"text","reads_left":0,"read_at":"...","event_id":"...","sequence":1,"sent_at":"..."}`. URL divalidasi sebelum setiap pengiriman: host harus publik dan tidak boleh ada alamat hasil resolve yang private, loopback, link-local, atau multicast. Jika tidak, dilewati dengan error log. Isinya tidak pernah memuat ciphertext, kunci, atau payload.
 
 `-telegram-bot-token` dan `-telegram-chat-id` mengirim pesan Telegram ke chat bot untuk event yang sama ketika keduanya di-set. Pesan memuat hanya metadata (event drop, kind, sisa baca, waktu baca); tidak pernah memuat payload. Token bot dimuat di path URL saja; redirect ditolak.
 
@@ -273,27 +324,33 @@ Free plan punya filesystem yang ephemeral, jadi servis berjalan dengan `-data -`
 
 ```
 cache22/
-├── cmd/
-│   ├── cache22/              # entrypoint server
-│   └── deadrop/              # CLI
-├── internal/
-│   ├── config/               # flag dan env, tervalidasi
-│   ├── crypt/                # kripto sisi CLI, cermin browser
-│   ├── ratelimit/            # token bucket per IP
-│   ├── server/               # handler, header, logging
-│   ├── telegram/             # notifikasi read receipt Telegram
-│   ├── webhook/              # read receipt client, SSRF-guarded
-│   └── store/                # interface Store, implementasi memori dan bbolt
-├── web/
-│   ├── index.html            # UI satu halaman
-│   └── web.go                # go:embed
-├── assets/                   # logo, mark, icon, favicon
-├── README.md                 # dokumentasi English (sumber kebenaran)
-├── README.id.md              # dokumentasi Indonesia
-├── CHANGELOG.md              # changelog English
-├── CHANGELOG.id.md           # changelog Indonesia
-├── Dockerfile                # distroless, non-root
-└── Makefile                  # build, test, run, docker
++-- assets/                 # logo, mark, ikon, favicon
++-- cmd/
+|   +-- cache22/            # entrypoint server dan perintah
+|   +-- deadrop/            # CLI
++-- internal/
+|   +-- config/             # flag dan env, tervalidasi
+|   +-- crypt/              # kripto dan pembagian Shamir
+|   +-- notify/             # receipt SMTP
+|   +-- ratelimit/          # token bucket per IP
+|   +-- server/             # handler, header, logging
+|   +-- store/              # antarmuka Store, memori, dan bbolt
+|   +-- telegram/           # receipt Telegram
+|   +-- webhook/            # client webhook, anti-SSRF
++-- scripts/
+|   +-- tunnel.sh           # quick tunnel Cloudflare
+|   +-- tunnel.ps1          # helper tunnel PowerShell
++-- web/
+|   +-- index.html          # UI satu halaman
+|   +-- sw.js               # service worker
+|   +-- manifest.webmanifest # manifest PWA
+|   +-- web.go              # go:embed
++-- README.md               # dokumentasi Inggris (sumber)
++-- README.id.md            # dokumentasi Indonesia
++-- CHANGELOG.md            # changelog Inggris
++-- CHANGELOG.id.md         # changelog Indonesia
++-- Dockerfile              # distroless, non-root
++-- Makefile                # build, test, run, docker
 ```
 
 ---
@@ -306,7 +363,7 @@ Jalankan `make hooks` sekali setelah clone. Perintah ini memasang `.githooks/pre
 
 ### Mengubah teks UI
 
-1. Edit objek `en` dan `id` di bagian bawah `web/index.html` bersamaan.
+1. Edit semua objek locale di `web/index.html` bersamaan; `en` adalah sumber dan sembilan locale lain harus punya kunci yang sama.
 2. Jalankan `go build ./...` dan muat ulang halaman.
 
 ### Menambah flag atau env var
@@ -338,13 +395,14 @@ go test -race ./...
 | Check | Requirement |
 |-------|-------------|
 | `go vet ./...` | Nol masalah |
-| `go test -race ./...` | Semua tes lolos, termasuk tes race 100 goroutine dan test vector format wire JS/Go |
+| `go test -race ./...` | Semua test lulus, termasuk race test 100 goroutine dan vektor format JS/Go |
+| `go test -coverprofile coverage.out ./...` | Total cakupan minimal 60 persen |
 
 ---
 
 ## Keamanan
 
-Cache22 dibangun di atas properti-properti terverifikasi ini: enkripsi AES-256-GCM di perangkat pengirim, tidak ada plaintext atau kunci di server maupun di log, respons `404` seragam untuk semua kegagalan baca, burn atomik dalam satu mutex, Content Security Policy ketat ber-nonce, dan token bucket per IP. `gofmt`, `go vet` dan `go test -race` berjalan di setiap push.
+Cache22 dibangun di atas properti terverifikasi ini: enkripsi AES-256-GCM di perangkat pengirim, pemecahan Shamir opsional atas GF(256), tanpa plaintext atau materi kunci di server maupun log, respons `404` yang seragam untuk setiap kegagalan baca, burn atomik dalam satu mutex, Content Security Policy ketat dengan nonce per request, dan token bucket per IP untuk create, read, dan endpoint pemilik. `gofmt`, `go vet`, dan `go test -race` berjalan di setiap push.
 
 > [!NOTE]
 > Laporkan kerentanan secara privat sesuai [`SECURITY.md`](SECURITY.md). Jangan buka issue publik untuk itu.
@@ -388,9 +446,21 @@ Keduanya mengembalikan respons `404 {"error":"not_found"}` yang byte-nya identik
 </details>
 
 <details>
-<summary><b>Kenapa bukan Argon2 untuk passphrase?</b></summary>
+<summary><b>Kenapa tidak memakai Argon2 untuk passphrase?</b></summary>
 
 Web Crypto API tidak menyediakan Argon2, jadi Cache22 memakai PBKDF2-HMAC-SHA256 dengan 600.000 iterasi dan salt acak per rahasia.
+</details>
+
+<details>
+<summary><b>Bagaimana kunci terbagi bekerja?</b></summary>
+
+Pengirim memecah kunci AES menjadi N bagian dengan ambang M. M fragmen link mana pun menyusun kembali kunci di browser atau CLI. Lebih sedikit dari M bagian tidak mengungkapkan apa pun, dan server hanya menyimpan payload terenkripsi.
+</details>
+
+<details>
+<summary><b>Apakah PWA menyimpan rahasia saya di cache?</b></summary>
+
+Tidak. Service worker bersifat opsional dan hanya menyimpan shell UI. Ia tidak pernah menyimpan permintaan `/api/` atau `/d/`, dan setiap respons tetap membawa `Cache-Control: no-store`.
 </details>
 
 ---

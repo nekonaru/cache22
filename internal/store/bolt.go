@@ -188,6 +188,35 @@ func (b *Bolt) Backup(out string) error {
 	return b.db.View(func(tx *bolt.Tx) error { return tx.CopyFile(out, 0o600) })
 }
 
+func (b *Bolt) OwnerRotate(id string, oldHash, newHash []byte, now time.Time) bool {
+	rotated := false
+	if len(newHash) != 32 {
+		return false
+	}
+	_ = b.db.Update(func(tx *bolt.Tx) error {
+		bucket := tx.Bucket(bucketDrops)
+		v := bucket.Get([]byte(id))
+		if v == nil {
+			return nil
+		}
+		var rec dropRecord
+		if json.Unmarshal(v, &rec) != nil || !boltOwnerMatch(rec, oldHash, now) {
+			return nil
+		}
+		rec.OwnerHash = append([]byte(nil), newHash...)
+		buf, err := json.Marshal(rec)
+		if err != nil {
+			return err
+		}
+		if err := bucket.Put([]byte(id), buf); err != nil {
+			return err
+		}
+		rotated = true
+		return nil
+	})
+	return rotated
+}
+
 func (b *Bolt) OwnerGet(id string, ownerHash []byte, now time.Time) (Drop, bool) {
 	var out Drop
 	var ok bool

@@ -13,9 +13,11 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -26,6 +28,7 @@ import (
 	"time"
 
 	"github.com/nekonaru/cache22/internal/config"
+	"github.com/nekonaru/cache22/internal/notify"
 	"github.com/nekonaru/cache22/internal/ratelimit"
 	"github.com/nekonaru/cache22/internal/store"
 	"github.com/nekonaru/cache22/internal/webhook"
@@ -62,6 +65,9 @@ const (
 	maxMetaBytes  = 2048
 )
 
+// BuildVersion is stamped at release time and exposed by healthz.
+var BuildVersion = "dev"
+
 // Server wires routes, middleware, and dependencies.
 type Server struct {
 	cfg      config.Config
@@ -74,9 +80,42 @@ type Server struct {
 	Webhook  webhook.Notifier // optional; nil means disabled
 	Telegram webhook.Notifier // optional; nil means disabled
 
-	created atomic.Int64
-	read    atomic.Int64
-	revoked atomic.Int64
+	created      atomic.Int64
+	read         atomic.Int64
+	revoked      atomic.Int64
+	expired      atomic.Int64
+	notifyFailed atomic.Int64
+	rateLimited  atomic.Int64
+	cspReports   atomic.Int64
+	started      time.Time
+	eventSeq     atomic.Int64
+
+	createLimits *ratelimit.Limiter
+	readLimits   *ratelimit.Limiter
+	statusLimits *ratelimit.Limiter
+	notifySet    map[string]bool
+	SMTP         *notify.SMTP
+}
+
+func rateFor(value float64, cfg config.Config) *ratelimit.Limiter {
+	if value <= 0 {
+		value = cfg.RatePerMin
+	}
+	return ratelimit.New(value/60, cfg.Burst)
+}
+
+func parseEvents(raw string) map[string]bool {
+	if strings.TrimSpace(raw) == "" {
+		raw = "drop.created,drop.read,drop.revoked,drop.expired"
+	}
+	set := make(map[string]bool)
+	for _, event := range strings.Split(raw, ",") {
+		event = strings.TrimSpace(event)
+		if event != "" {
+			set[event] = true
+		}
+	}
+	return set
 }
 
 // New builds the handler. now may be nil (defaults to time.Now); tests
@@ -89,12 +128,17 @@ func New(cfg config.Config, st store.Store, logger *slog.Logger, now func() time
 		now = time.Now
 	}
 	s := &Server{
-		cfg:    cfg,
-		store:  st,
-		limits: ratelimit.New(cfg.RatePerMin/60, cfg.Burst),
-		log:    logger,
-		now:    now,
-		page:   web.Page,
+		cfg:          cfg,
+		store:        st,
+		limits:       ratelimit.New(cfg.RatePerMin/60, cfg.Burst),
+		createLimits: rateFor(cfg.RateCreate, cfg),
+		readLimits:   rateFor(cfg.RateRead, cfg),
+		statusLimits: rateFor(cfg.RateStatus, cfg),
+		notifySet:    parseEvents(cfg.NotifyEvents),
+		log:          logger,
+		now:          now,
+		started:      now(),
+		page:         web.Page,
 	}
 
 	mux := http.NewServeMux()
@@ -105,7 +149,14 @@ func New(cfg config.Config, st store.Store, logger *slog.Logger, now func() time
 	mux.HandleFunc("GET /api/drops/{id}/status", s.statusDrop)
 	mux.HandleFunc("POST /api/drops/{id}/revoke", s.revokeDrop)
 	mux.HandleFunc("POST /api/drops/{id}/extend", s.extendDrop)
+	mux.HandleFunc("POST /api/drops/{id}/rotate", s.rotateDrop)
 	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("POST /csp-report", s.cspReport)
+	if s.cfg.PWA {
+		mux.HandleFunc("GET /sw.js", s.serviceWorker)
+		mux.HandleFunc("GET /manifest.webmanifest", s.manifest)
+		mux.HandleFunc("GET /icon-192.svg", s.icon)
+	}
 	mux.HandleFunc("GET /metrics", s.metrics)
 	s.handler = s.withMiddleware(mux)
 	return s
@@ -120,6 +171,7 @@ func (s *Server) Sweeper(ctxDone <-chan struct{}, interval time.Duration) {
 	defer t.Stop()
 	emit := func(now time.Time) {
 		for _, id := range s.store.SweepIDs(now) {
+			s.expired.Add(1)
 			s.notify(webhook.Event{Event: "drop.expired", ID: id, ReadsLeft: 0, ReadAt: now.UTC().Format(time.RFC3339)})
 		}
 	}
@@ -187,8 +239,15 @@ func (s *Server) withMiddleware(next http.Handler) http.Handler {
 		if path == "" {
 			path = "unmatched"
 		}
+		idPart := r.PathValue("id")
+		idHash := ""
+		if s.cfg.AuditHash && idPart != "" {
+			sum := sha256.Sum256([]byte(idPart))
+			idHash = hex.EncodeToString(sum[:8])
+		}
 		s.log.Info("http",
 			"method", r.Method,
+			"id_hash", idHash,
 			"route", path,
 			"status", sw.status,
 			"dur", time.Since(start).Round(time.Microsecond),
@@ -218,6 +277,7 @@ func setSecurityHeaders(w http.ResponseWriter, nonce string, trustProxy bool) {
 		"base-uri 'none'",
 		"form-action 'none'",
 		"frame-ancestors 'none'",
+		"report-uri /csp-report",
 	}, "; "))
 }
 
@@ -419,8 +479,25 @@ func writeError(w http.ResponseWriter, status int, code string) {
 
 // ---- handlers ----
 
+func (s *Server) serviceWorker(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Service-Worker-Allowed", "/")
+	_, _ = w.Write(web.SW)
+}
+
+func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/manifest+json")
+	_, _ = w.Write(web.Manifest)
+}
+
+func (s *Server) icon(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "image/svg+xml")
+	_, _ = w.Write(web.Icon)
+}
+
 func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	if !s.limits.Allow(s.clientIP(r)) {
+		s.rateLimited.Add(1)
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "rate_limited")
 		return
@@ -440,11 +517,39 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "cache22_drops_created_total %d\n", s.created.Load())
 	fmt.Fprintf(w, "cache22_drops_read_total %d\n", s.read.Load())
 	fmt.Fprintf(w, "cache22_drops_revoked_total %d\n", s.revoked.Load())
+	fmt.Fprintf(w, "cache22_drops_expired_total %d\n", s.expired.Load())
+	fmt.Fprintf(w, "cache22_notifications_failed_total %d\n", s.notifyFailed.Load())
+	fmt.Fprintf(w, "cache22_rate_limited_total %d\n", s.rateLimited.Load())
+	fmt.Fprintf(w, "cache22_csp_reports_total %d\n", s.cspReports.Load())
+}
+
+// cspReport accepts browser policy violation reports. It records only a
+// counter, never the report body, because report URIs may include secrets.
+func (s *Server) cspReport(w http.ResponseWriter, r *http.Request) {
+	_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 64<<10))
+	s.cspReports.Add(1)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("format") == "json" {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "store": "ready"})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":               "ok",
+			"store":                "ready",
+			"version":              BuildVersion,
+			"uptime_seconds":       int64(s.now().Sub(s.started).Seconds()),
+			"rate_per_min":         s.cfg.RatePerMin,
+			"budget_bytes":         s.cfg.MaxTotalBytes,
+			"notifications":        s.Webhook != nil || s.Telegram != nil || s.SMTP != nil,
+			"pwa":                  s.cfg.PWA,
+			"drops_created":        s.created.Load(),
+			"drops_read":           s.read.Load(),
+			"drops_revoked":        s.revoked.Load(),
+			"drops_expired":        s.expired.Load(),
+			"notifications_failed": s.notifyFailed.Load(),
+			"rate_limited":         s.rateLimited.Load(),
+			"csp_reports":          s.cspReports.Load(),
+		})
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -479,9 +584,13 @@ func (s *Server) ttlOptions() []byte {
 }
 
 func (s *Server) servePage(w http.ResponseWriter) {
+	page := bytes.ReplaceAll(s.page, []byte("__TTL_OPTIONS__"), s.ttlOptions())
+	if s.cfg.PWA {
+		page = bytes.ReplaceAll(page, []byte(`data-pwa="false"`), []byte(`data-pwa="true"`))
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(bytes.ReplaceAll(s.page, []byte("__TTL_OPTIONS__"), s.ttlOptions()))
+	_, _ = w.Write(page)
 }
 
 type createRequest struct {
@@ -506,7 +615,8 @@ func (s *Server) createDrop(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
-	if !s.limits.Allow(s.clientIP(r)) {
+	if !s.createLimits.Allow(s.clientIP(r)) {
+		s.rateLimited.Add(1)
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "rate_limited")
 		return
@@ -638,20 +748,42 @@ type extendRequest struct {
 // notify fans a read receipt out to every configured notifier without
 // blocking the request path. Failures are logged without ids or secrets.
 func (s *Server) notify(ev webhook.Event) {
-	if s.Webhook == nil && s.Telegram == nil {
+	if (s.Webhook == nil && s.Telegram == nil && s.SMTP == nil) || !s.notifySet[ev.Event] {
 		return
+	}
+	if ev.EventID == "" {
+		id, err := newNonce()
+		if err != nil {
+			id = fmt.Sprintf("fallback-%d", s.eventSeq.Load()+1)
+		}
+		ev.EventID = id
+	}
+	if ev.Sequence == 0 {
+		ev.Sequence = s.eventSeq.Add(1)
+	}
+	if ev.SentAt == "" {
+		ev.SentAt = s.now().UTC().Format(time.RFC3339)
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
 		if s.Webhook != nil {
 			if err := s.Webhook.Send(ctx, ev); err != nil {
+				s.notifyFailed.Add(1)
 				s.log.Warn("webhook: send failed", "err", err)
 			}
 		}
 		if s.Telegram != nil {
 			if err := s.Telegram.Send(ctx, ev); err != nil {
+				s.notifyFailed.Add(1)
 				s.log.Warn("telegram: send failed", "err", err)
+			}
+		}
+		if s.SMTP != nil {
+			sub, body := notify.Format(ev.Event, ev.Kind, ev.ReadsLeft, s.now())
+			if err := s.SMTP.Send(sub, body); err != nil {
+				s.notifyFailed.Add(1)
+				s.log.Warn("smtp: send failed", "err", err)
 			}
 		}
 	}()
@@ -662,7 +794,8 @@ func (s *Server) statusDrop(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
-	if !s.limits.Allow(s.clientIP(r)) {
+	if !s.statusLimits.Allow(s.clientIP(r)) {
+		s.rateLimited.Add(1)
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "rate_limited")
 		return
@@ -696,6 +829,35 @@ func (s *Server) statusDrop(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) rotateDrop(w http.ResponseWriter, r *http.Request) {
+	if !s.statusLimits.Allow(s.clientIP(r)) {
+		s.rateLimited.Add(1)
+		w.Header().Set("Retry-After", "60")
+		writeError(w, http.StatusTooManyRequests, "rate_limited")
+		return
+	}
+	if !s.originOK(r) {
+		writeNotFound(w)
+		return
+	}
+	id := r.PathValue("id")
+	oldHash, ok := ownerHashFromRequest(r)
+	if !ok || !validID(id) {
+		writeNotFound(w)
+		return
+	}
+	token, newHash, err := newOwnerToken()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error")
+		return
+	}
+	if !s.store.OwnerRotate(id, oldHash, newHash, s.now()) {
+		writeNotFound(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "rotated", "owner_token": token})
+}
+
 func kindOf(d store.Drop) string {
 	if d.Kind == "" {
 		return "text"
@@ -708,7 +870,8 @@ func (s *Server) revokeDrop(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
-	if !s.limits.Allow(s.clientIP(r)) {
+	if !s.statusLimits.Allow(s.clientIP(r)) {
+		s.rateLimited.Add(1)
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "rate_limited")
 		return
@@ -734,7 +897,8 @@ func (s *Server) extendDrop(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
-	if !s.limits.Allow(s.clientIP(r)) {
+	if !s.statusLimits.Allow(s.clientIP(r)) {
+		s.rateLimited.Add(1)
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "rate_limited")
 		return
@@ -784,7 +948,8 @@ func (s *Server) readDrop(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
-	if !s.limits.Allow(s.clientIP(r)) {
+	if !s.readLimits.Allow(s.clientIP(r)) {
+		s.rateLimited.Add(1)
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "rate_limited")
 		return

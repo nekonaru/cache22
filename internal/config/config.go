@@ -21,17 +21,31 @@ type Config struct {
 	MaxTotalBytes  int64  // global storage budget in bytes (applies to both backends)
 	RatePerMin     float64
 	Burst          float64
-	TrustProxy     bool   // trust X-Forwarded-For for client IP (enable only behind a trusted proxy)
-	Data           string // bbolt file path; empty means pure in-memory storage
-	WebhookURL     string // read receipt endpoint; empty means disabled (env CACHE22_WEBHOOK_URL)
-	TelegramToken  string // Telegram bot token; empty disables Telegram read receipts (env CACHE22_TELEGRAM_BOT_TOKEN)
-	TelegramChatID string // Telegram chat id for read receipts (env CACHE22_TELEGRAM_CHAT_ID)
-	NotifySecret   string // optional HMAC key for signed webhook receipts (env CACHE22_NOTIFY_SECRET)
-	TTLAllowlist   string // comma separated TTL values exposed by the UI (env CACHE22_TTL_ALLOWLIST)
-	HSTSMaxAge     int    // HSTS max-age in seconds, 0 disables (env CACHE22_HSTS_MAX_AGE)
-	RequireOrigin  bool   // require matching Origin header on browser POSTs (env CACHE22_REQUIRE_ORIGIN)
-	MetricsToken   string // bearer token for /metrics (env CACHE22_METRICS_TOKEN)
-	WebhookFormat  string // json, form or slack (env CACHE22_WEBHOOK_FORMAT)
+	TrustProxy     bool    // trust X-Forwarded-For for client IP (enable only behind a trusted proxy)
+	Data           string  // bbolt file path; empty means pure in-memory storage
+	WebhookURL     string  // read receipt endpoint; empty means disabled (env CACHE22_WEBHOOK_URL)
+	TelegramToken  string  // Telegram bot token; empty disables Telegram read receipts (env CACHE22_TELEGRAM_BOT_TOKEN)
+	TelegramChatID string  // Telegram chat id for read receipts (env CACHE22_TELEGRAM_CHAT_ID)
+	NotifySecret   string  // optional HMAC key for signed webhook receipts (env CACHE22_NOTIFY_SECRET)
+	TTLAllowlist   string  // comma separated TTL values exposed by the UI (env CACHE22_TTL_ALLOWLIST)
+	HSTSMaxAge     int     // HSTS max-age in seconds, 0 disables (env CACHE22_HSTS_MAX_AGE)
+	RequireOrigin  bool    // require matching Origin header on browser POSTs (env CACHE22_REQUIRE_ORIGIN)
+	MetricsToken   string  // bearer token for /metrics (env CACHE22_METRICS_TOKEN)
+	WebhookFormat  string  // json, form or slack (env CACHE22_WEBHOOK_FORMAT)
+	NotifyEvents   string  // comma separated read receipts to emit (env CACHE22_NOTIFY_EVENTS)
+	WebhookRetries int     // bounded retries per failed webhook send (env CACHE22_WEBHOOK_RETRIES)
+	RateCreate     float64 // per-IP create rate per minute (env CACHE22_RATE_CREATE)
+	RateRead       float64 // per-IP read rate per minute (env CACHE22_RATE_READ)
+	RateStatus     float64 // per-IP owner endpoint rate per minute (env CACHE22_RATE_STATUS)
+	PWA            bool    // serve service worker and manifest (env CACHE22_PWA)
+	AuditHash      bool    // log a short hash of the drop id (env CACHE22_AUDIT_HASH)
+	SMTPHost       string  // SMTP host for email receipts (env CACHE22_SMTP_HOST)
+	SMTPPort       int     // SMTP port (env CACHE22_SMTP_PORT)
+	SMTPFrom       string  // sender address (env CACHE22_SMTP_FROM)
+	SMTPTo         string  // recipient address (env CACHE22_SMTP_TO)
+	SMTPUser       string  // SMTP user (env CACHE22_SMTP_USER)
+	SMTPPass       string  // SMTP password, read after parse (env CACHE22_SMTP_PASS)
+	SMTPTLS        bool    // use implicit TLS (env CACHE22_SMTP_TLS)
 }
 
 func envStr(key, def string) string {
@@ -126,6 +140,20 @@ func Parse(fs *flag.FlagSet, args []string) (Config, error) {
 	fs.BoolVar(&c.RequireOrigin, "require-origin", envBool("CACHE22_REQUIRE_ORIGIN", false), "require matching Origin header on browser POSTs (env CACHE22_REQUIRE_ORIGIN)")
 	fs.StringVar(&c.MetricsToken, "metrics-token", "", "bearer token for /metrics (env CACHE22_METRICS_TOKEN)")
 	fs.StringVar(&c.WebhookFormat, "webhook-format", envStr("CACHE22_WEBHOOK_FORMAT", "json"), "webhook body format: json, form or slack (env CACHE22_WEBHOOK_FORMAT)")
+	fs.StringVar(&c.NotifyEvents, "notify-events", envStr("CACHE22_NOTIFY_EVENTS", "drop.created,drop.read,drop.revoked,drop.expired"), "comma separated receipt events to emit (env CACHE22_NOTIFY_EVENTS)")
+	fs.IntVar(&c.WebhookRetries, "webhook-retries", envInt("CACHE22_WEBHOOK_RETRIES", 2), "retries per failed webhook send (env CACHE22_WEBHOOK_RETRIES)")
+	fs.Float64Var(&c.RateCreate, "rate-create", envFloat("CACHE22_RATE_CREATE", 0), "create rate per IP per minute; 0 uses rate-per-min (env CACHE22_RATE_CREATE)")
+	fs.Float64Var(&c.RateRead, "rate-read", envFloat("CACHE22_RATE_READ", 0), "read rate per IP per minute; 0 uses rate-per-min (env CACHE22_RATE_READ)")
+	fs.Float64Var(&c.RateStatus, "rate-status", envFloat("CACHE22_RATE_STATUS", 0), "owner endpoint rate per IP per minute; 0 uses rate-per-min (env CACHE22_RATE_STATUS)")
+	fs.BoolVar(&c.PWA, "pwa", envBool("CACHE22_PWA", false), "serve service worker and manifest (env CACHE22_PWA)")
+	fs.BoolVar(&c.AuditHash, "audit-hash", envBool("CACHE22_AUDIT_HASH", false), "log a short hash of the drop id (env CACHE22_AUDIT_HASH)")
+	fs.StringVar(&c.SMTPHost, "smtp-host", envStr("CACHE22_SMTP_HOST", ""), "SMTP host for email receipts (env CACHE22_SMTP_HOST)")
+	fs.IntVar(&c.SMTPPort, "smtp-port", envInt("CACHE22_SMTP_PORT", 587), "SMTP port (env CACHE22_SMTP_PORT)")
+	fs.StringVar(&c.SMTPFrom, "smtp-from", envStr("CACHE22_SMTP_FROM", ""), "sender address (env CACHE22_SMTP_FROM)")
+	fs.StringVar(&c.SMTPTo, "smtp-to", envStr("CACHE22_SMTP_TO", ""), "recipient address (env CACHE22_SMTP_TO)")
+	fs.StringVar(&c.SMTPUser, "smtp-user", envStr("CACHE22_SMTP_USER", ""), "SMTP user (env CACHE22_SMTP_USER)")
+	fs.StringVar(&c.SMTPPass, "smtp-pass", "", "SMTP password (env CACHE22_SMTP_PASS)")
+	fs.BoolVar(&c.SMTPTLS, "smtp-tls", envBool("CACHE22_SMTP_TLS", false), "use implicit TLS for SMTP (env CACHE22_SMTP_TLS)")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
@@ -139,6 +167,9 @@ func Parse(fs *flag.FlagSet, args []string) (Config, error) {
 	}
 	if !set["metrics-token"] {
 		c.MetricsToken = os.Getenv("CACHE22_METRICS_TOKEN")
+	}
+	if !set["smtp-pass"] {
+		c.SMTPPass = os.Getenv("CACHE22_SMTP_PASS")
 	}
 	if !strings.HasPrefix(c.BaseURL, "http://") && !strings.HasPrefix(c.BaseURL, "https://") {
 		return Config{}, fmt.Errorf("base-url must start with http:// or https://, got %q", c.BaseURL)
@@ -159,6 +190,9 @@ func Parse(fs *flag.FlagSet, args []string) (Config, error) {
 	case "json", "form", "slack":
 	default:
 		return Config{}, fmt.Errorf("webhook-format must be json, form or slack")
+	}
+	if c.WebhookRetries < 0 || c.WebhookRetries > 10 {
+		return Config{}, fmt.Errorf("webhook-retries must be 0-10")
 	}
 	return c, nil
 }
