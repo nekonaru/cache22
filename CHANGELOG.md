@@ -2,6 +2,46 @@
 
 All notable changes to Cache22 are documented here. The English file is the source of truth; `CHANGELOG.id.md` is the Indonesian translation.
 
+## v3.0.0 - 2026-11-29
+
+Major feature release: threshold secret sharing, owner token rotation, an offline-capable UI, structured CLI workflows, and deeper operations controls.
+
+### New features
+
+- **Threshold sharing.** The web UI and CLI split the AES key with Shamir secret sharing over GF(256). Any M of N share links rebuild the key; fewer shares reveal nothing.
+- **Owner token rotation.** `POST /api/drops/{id}/rotate` replaces the control token atomically in both storage backends. The old token stops working immediately.
+- **Signed receipt metadata.** Webhook, form and Slack receipts now include `event_id`, `sequence` and `sent_at` so a receiver can detect duplicates and gaps.
+- **SMTP receipts.** `CACHE22_SMTP_*` sends metadata-only email notifications through an operator-provided mail server.
+- **Notification controls.** `CACHE22_NOTIFY_EVENTS` filters which events are sent and `-webhook-retries` adds bounded retries with a short backoff.
+- **Structured CLI.** `--json` works on create, get and owner commands. `deadrop batch` creates many drops from JSONL, and completion scripts cover bash, zsh, fish and PowerShell.
+- **Storage commands.** `cache22 check` validates config before startup; `cache22 backup` and `cache22 restore` handle bbolt copies.
+- **Offline-capable shell.** An opt-in service worker and web manifest cache only the UI shell, never drop pages or API responses.
+- **QR version 10.** The built-in encoder supports larger links and shows a copyable fallback when a link exceeds capacity.
+- **Five more UI languages.** German, Portuguese, Arabic, Korean and Hindi join English, Indonesian, Spanish, French and Japanese. Arabic uses right-to-left layout.
+- **Per-endpoint rate limits.** `-rate-create`, `-rate-read` and `-rate-status` set separate quotas; zero keeps the global rate.
+- **Deep health and CSP reports.** `GET /healthz?format=json` exposes version, uptime, limits and counters. `POST /csp-report` counts policy violations without storing report bodies.
+- **Tunnel scripts.** `scripts/tunnel.sh` and `scripts/tunnel.ps1` expose a local server through a Cloudflare Quick Tunnel without a card.
+
+### Improvements
+
+- **Audit hash.** `-audit-hash` writes a short hash of the drop id to request logs instead of the full capability.
+- **Accessibility.** Visible focus outlines, aria-live status regions and an Escape shortcut for clearing results.
+- **Cross-language vector.** A fixed-PRNG Shamir test proves the browser and Go implementations produce and consume the same share format.
+- **Test coverage.** New server, CLI, storage command and notification tests keep total coverage above the 60 percent gate.
+
+### Bug fixes
+
+- **Webhook retries.** Each retry rebuilds the request body and keeps the HMAC signature valid; backoff respects the request context.
+- **Endpoint rate limits.** Create, read and owner handlers now use their configured buckets instead of the global bucket.
+- **SMTP-only receipts.** Notifications are sent when SMTP is the only configured channel.
+- **Batch shares.** JSONL batch records with `shares` now create drops with matching read limits.
+
+### Known limitations
+
+- **PWA is opt-in.** Run with `-pwa` to serve the manifest and service worker.
+- **Tunnel URLs change on restart.** A Quick Tunnel is temporary and needs the local server running.
+- **Argon2 is unavailable in Web Crypto.** Passphrase protection stays on PBKDF2-HMAC-SHA256 with 600,000 iterations.
+
 ## v2.0.0 - 2026-11-27
 
 Major feature release: owner control tokens, multi-file drops, configurable TTL, notifications with events, and a richer web UI.

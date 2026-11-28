@@ -57,6 +57,8 @@ type Store interface {
 	// OwnerUpdate replaces a drop only when id and ownerHash match and the
 	// drop is still live. It is used for the single TTL extension.
 	OwnerUpdate(d Drop, ownerHash []byte, now time.Time) bool
+	// OwnerRotate atomically replaces the owner hash when oldHash matches.
+	OwnerRotate(id string, oldHash, newHash []byte, now time.Time) bool
 	// Sweep permanently removes expired drops and reports how many.
 	Sweep(now time.Time) int
 	// SweepIDs removes expired drops and returns their ids for notifications.
@@ -158,6 +160,17 @@ func (m *Memory) SweepIDs(now time.Time) []string {
 		}
 	}
 	return ids
+}
+
+func (m *Memory) OwnerRotate(id string, oldHash, newHash []byte, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.drops[id]
+	if !ok || !now.Before(d.ExpiresAt) || !ownerMatch(d, oldHash) || len(newHash) != 32 {
+		return false
+	}
+	d.OwnerHash = append([]byte(nil), newHash...)
+	return true
 }
 
 func (m *Memory) OwnerGet(id string, ownerHash []byte, now time.Time) (Drop, bool) {

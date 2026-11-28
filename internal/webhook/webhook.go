@@ -24,11 +24,15 @@ import (
 
 // Event is the notification sent on each consumed read.
 type Event struct {
-	Event     string `json:"event"` // always "drop.read"
+	Event     string `json:"event"`
 	ID        string `json:"id"`
 	Kind      string `json:"kind"`
 	ReadsLeft int    `json:"reads_left"`
 	ReadAt    string `json:"read_at"` // RFC3339
+	// EventID, Sequence and SentAt let receivers detect duplicates and gaps.
+	EventID  string `json:"event_id,omitempty"`
+	Sequence int64  `json:"sequence,omitempty"`
+	SentAt   string `json:"sent_at,omitempty"`
 }
 
 // Notifier sends read receipts. The webhook client satisfies it; the server
@@ -44,6 +48,7 @@ type Client struct {
 	mu      sync.RWMutex
 	secret  string // optional HMAC signing key for receiver verification
 	format  string // json, form or slack
+	retries int    // bounded retries after a failed send
 	resolve func(ctx context.Context, host string) ([]net.IP, error)
 }
 
@@ -64,8 +69,9 @@ func New(raw string) (*Client, error) {
 	// Strip credentials if any: never send them over a webhook.
 	u.User = nil
 	return &Client{
-		url:    u,
-		format: "json",
+		url:     u,
+		format:  "json",
+		retries: 0,
 		hc: &http.Client{
 			Timeout: 5 * time.Second,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -76,6 +82,17 @@ func New(raw string) (*Client, error) {
 			return net.DefaultResolver.LookupIP(ctx, "ip", host)
 		},
 	}, nil
+}
+
+// SetRetries sets how many extra attempts a failed send gets.
+func (c *Client) SetRetries(n int) {
+	if n < 0 {
+		n = 0
+	}
+	if n > 10 {
+		n = 10
+	}
+	c.retries = n
 }
 
 // SetFormat selects the request body format: json, form or slack.
@@ -174,10 +191,12 @@ func (c *Client) Send(ctx context.Context, ev Event) error {
 		form.Set("kind", ev.Kind)
 		form.Set("reads_left", fmt.Sprintf("%d", ev.ReadsLeft))
 		form.Set("read_at", ev.ReadAt)
+		form.Set("event_id", ev.EventID)
+		form.Set("sequence", fmt.Sprintf("%d", ev.Sequence))
 		body = []byte(form.Encode())
 		contentType = "application/x-www-form-urlencoded"
 	case "slack":
-		text := fmt.Sprintf("Cache22 %s: kind %s, %d reads left, %s", ev.Event, ev.Kind, ev.ReadsLeft, ev.ReadAt)
+		text := fmt.Sprintf("Cache22 %s: kind %s, %d reads left, %s (seq %d, id %s)", ev.Event, ev.Kind, ev.ReadsLeft, ev.ReadAt, ev.Sequence, ev.EventID)
 		body, err = json.Marshal(map[string]string{"text": text})
 		contentType = "application/json"
 	default:
@@ -187,25 +206,46 @@ func (c *Client) Send(ctx context.Context, ev Event) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url.String(), bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("User-Agent", "cache22-webhook/1.0")
 	c.mu.RLock()
 	secret := c.secret
 	c.mu.RUnlock()
-	if secret != "" {
-		req.Header.Set("X-Cache22-Signature", signBody(secret, body))
+	var resp *http.Response
+	for attempt := 0; attempt <= c.retries; attempt++ {
+		// A fresh request per attempt is required: http.Client consumes and
+		// closes the body, and the signature is bound to the exact bytes.
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, c.url.String(), bytes.NewReader(body))
+		if reqErr != nil {
+			return reqErr
+		}
+		req.Header.Set("Content-Type", contentType)
+		req.Header.Set("User-Agent", "cache22-webhook/1.0")
+		if secret != "" {
+			req.Header.Set("X-Cache22-Signature", signBody(secret, body))
+		}
+		resp, err = c.hc.Do(req)
+		if err == nil && resp.StatusCode >= 200 && resp.StatusCode <= 299 {
+			break
+		}
+		if resp != nil {
+			_ = resp.Body.Close()
+			resp = nil
+		}
+		if attempt < c.retries {
+			timer := time.NewTimer(time.Duration(50*(attempt+1)) * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
 	}
-	resp, err := c.hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("webhook: post: %w", err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("webhook: status %d", resp.StatusCode)
+	if resp == nil {
+		return errors.New("webhook: no successful response")
 	}
+	defer resp.Body.Close()
 	return nil
 }

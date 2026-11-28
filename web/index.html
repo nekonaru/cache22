@@ -7,6 +7,9 @@
 <meta name="color-scheme" content="dark light">
 <meta name="referrer" content="no-referrer">
 <title>Cache22  -  Kirim sekali. Hilang setelah dibaca.</title>
+<meta name="theme-color" content="#0E1014">
+<link rel="manifest" href="/manifest.webmanifest">
+<!-- __PWA_ENABLED__ : server may set body data-pwa="true" or window.__PWA_ENABLED__ to enable the service worker. -->
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2096%2096'%3E%3Crect%20width='96'%20height='96'%20rx='22'%20fill='%230E1014'/%3E%3Cpath%20d='M70.6%2059.4A22%2022%200%201%201%2070.6%2036.6'%20fill='none'%20stroke='%23F5F2EA'%20stroke-width='13'%20stroke-linecap='round'/%3E%3Ccircle%20cx='48'%20cy='43.5'%20r='7.6'%20fill='%23FFB020'/%3E%3Cpath%20d='M44.6%2048.6%20L40.4%2067%20H55.6%20L51.4%2048.6%20Z'%20fill='%23FFB020'/%3E%3C/svg%3E">
 <style nonce="__CSP_NONCE__">
 :root{
@@ -153,11 +156,19 @@ footer.site a{color:var(--slate)}
 .file-out-name{color:var(--slate);font-size:13px}
 .done-row{display:none;margin-top:12px}
 .mt-6{margin-top:6px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+.switch input:disabled ~ .track{opacity:.45}
+.switch input:disabled ~ .thumb{opacity:.45}
+.shares-grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.qr-msg{font-size:13px;color:var(--slate);text-align:center;padding:10px 4px}
+#shareLinksWrap{margin-top:14px}
+#shareLinks{min-height:84px}
+#shamirBox{margin-top:14px}
 @media (max-width:480px){.wordmark{font-size:36px}.card{padding:18px}}
 @media (prefers-reduced-motion: reduce){*{transition:none !important}}
 </style>
 </head>
-<body>
+<body data-pwa="false">
 <noscript>
   <div class="noscript-box">
     <strong>Cache22 needs JavaScript.</strong><br>
@@ -238,6 +249,36 @@ footer.site a{color:var(--slate)}
         <p class="hint" data-i18n="pass_hint">PBKDF2-SHA-256 · iterations are set here · the server never sees the key.</p>
       </div>
 
+      <div class="pass-toggle">
+        <label class="switch switch-flush" for="splitToggle">
+          <input type="checkbox" id="splitToggle">
+          <span class="track"></span>
+          <span class="thumb"></span>
+        </label>
+        <span class="lbl" data-i18n="split_toggle">Split the key into shares</span>
+      </div>
+      <p class="hint" id="splitHint" aria-live="polite"></p>
+      <div id="splitWrap" hidden>
+        <div class="row">
+          <div>
+            <label for="thresholdSel" data-i18n="threshold_label">Shares needed (M)</label>
+            <select id="thresholdSel">
+              <option value="2" selected>2</option><option value="3">3</option>
+              <option value="4">4</option><option value="5">5</option>
+            </select>
+          </div>
+          <div>
+            <label for="sharesSel" data-i18n="shares_label">Total shares (N)</label>
+            <select id="sharesSel">
+              <option value="2" selected>2</option><option value="3">3</option><option value="4">4</option>
+              <option value="5">5</option><option value="6">6</option><option value="7">7</option>
+              <option value="8">8</option><option value="9">9</option><option value="10">10</option>
+            </select>
+          </div>
+        </div>
+        <p class="hint" data-i18n="split_detail">Each share link works once. Any M shares rebuild the key.</p>
+      </div>
+
       <button class="btn" id="createBtn" disabled data-i18n="create_btn">Buat link</button>
 
       <div class="result" id="resultBox" role="status">
@@ -248,6 +289,11 @@ footer.site a{color:var(--slate)}
           <button class="iconbtn" id="qrBtn" aria-label="Show QR code">QR</button>
           <button class="iconbtn" id="shareBtn" data-i18n="share">Share</button>
         </div>
+        <div id="shareLinksWrap" hidden>
+          <label for="shareLinks" data-i18n="share_links_title">Recipient links</label>
+          <textarea id="shareLinks" readonly aria-label="Recipient links"></textarea>
+          <div class="shares-grid" id="shareCopyRow"></div>
+        </div>
         <div class="warn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 1.8 20.2h20.4L12 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.15" fill="currentColor"/></svg>
           <span id="resultWarn" data-i18n="result_warn">Simpan link ini sekarang  -  kamu tidak akan bisa melihatnya lagi. Fragmen (#…) tidak pernah dikirim ke server.</span>
@@ -255,12 +301,14 @@ footer.site a{color:var(--slate)}
         <button class="btn ghost" id="undoBtn" data-i18n="undo">Urungkan</button>
         <button class="btn ghost" id="againBtn" data-i18n="create_another">Buat rahasia lain</button>
       </div>
-      <div id="qrBox" style="display:none"></div>
+      <div id="qrBox" style="display:none" aria-live="polite"></div>
       <div id="ownerBox" style="display:none;margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
         <button class="btn ghost" id="statusBtn" data-i18n="status_btn">Status</button>
         <button class="btn ghost" id="revokeBtn" data-i18n="revoke_btn">Revoke</button>
         <button class="btn ghost" id="extendBtn" data-i18n="extend_btn">Extend 24h</button>
+        <button class="btn ghost" id="rotateBtn" data-i18n="rotate_btn">Rotate token</button>
         <p class="hint" id="ownerOut" aria-live="polite"></p>
+        <p class="hint" id="rotateOut" aria-live="polite" hidden></p>
       </div>
       <p class="hint form-error" id="createError" role="alert"></p>
     </section>
@@ -277,6 +325,13 @@ footer.site a{color:var(--slate)}
           <input type="password" id="revealPassphrase" autocomplete="off" data-i18n-ph="pass_reveal_ph" placeholder="Passphrase">
         </div>
         <button class="btn" id="revealBtn" data-i18n="reveal_btn">Tampilkan rahasia</button>
+        <div id="shamirBox" hidden>
+          <p class="hint" id="shamirProgress" aria-live="polite"></p>
+          <label for="shareInput" data-i18n="add_share_label">Add another share link</label>
+          <input type="text" id="shareInput" autocomplete="off" spellcheck="false" data-i18n-ph="add_share_ph" placeholder="Paste a share link">
+          <button class="btn ghost" id="addShareBtn" data-i18n="add_share_btn">Add share</button>
+          <button class="btn" id="combineBtn" data-i18n="combine_btn" disabled>Combine shares</button>
+        </div>
       </div>
 
       <pre class="secret-out" id="secretOut" tabindex="0"></pre>
@@ -373,16 +428,238 @@ const I18N = {
     decrypt_fail:'Decryption failed. Wrong link or passphrase.',
   }
 };
+
+/* v3 strings. Existing keys are never removed. New locales carry the full
+   key set so every [data-i18n] node resolves to a translated string. */
+const V3_STRINGS = {
+  en:{
+    split_toggle:'Split the key into shares', split_hint:'Choose one method: passphrase or split.',
+    split_hint_split:'Passphrase is disabled while split is on.', split_hint_pass:'Split is disabled while a passphrase is on.',
+    threshold_label:'Shares needed (M)', shares_label:'Total shares (N)',
+    split_detail:'Each share link works once. Any M shares rebuild the key.',
+    share_links_title:'Recipient links', share_copy:'Copy share', share_copied:'Share copied!',
+    result_warn_shamir:'Save every link now. Each works once. M shares rebuild the key. The fragment (#…) is never sent to the server.',
+    qr_no_fit:'The link is too long for a QR code. Use the copy button.',
+    rotate_btn:'Rotate token', rotate_done:'New owner token shown once. Save it now.', rotate_fail:'Could not rotate the owner token.', owner_token_label:'New owner token',
+    add_share_label:'Add another share link', add_share_ph:'Paste a share link', add_share_btn:'Add share', combine_btn:'Combine shares',
+    share_progress:'{n} of {m} shares collected. Add another share.', share_ready:'All shares collected. Revealing the secret.',
+    share_invalid:'That link has no valid share.', share_duplicate:'That share was already added.', share_wrong_drop:'That share belongs to another secret.'
+  },
+  id:{
+    split_toggle:'Bagi kunci menjadi beberapa bagian', split_hint:'Pilih satu metode: passphrase atau bagi kunci.',
+    split_hint_split:'Passphrase dinonaktifkan saat bagi kunci aktif.', split_hint_pass:'Bagi kunci dinonaktifkan saat passphrase aktif.',
+    threshold_label:'Bagian dibutuhkan (M)', shares_label:'Total bagian (N)',
+    split_detail:'Setiap link hanya bisa dibuka sekali. M bagian cukup untuk membangun kunci.',
+    share_links_title:'Link penerima', share_copy:'Salin bagian', share_copied:'Bagian tersalin!',
+    result_warn_shamir:'Simpan semua link sekarang. Setiap link hanya bisa dibuka sekali. M bagian membangun kunci. Fragmen (#…) tidak dikirim ke server.',
+    qr_no_fit:'Link terlalu panjang untuk QR. Gunakan tombol salin.',
+    rotate_btn:'Putar token', rotate_done:'Token pemilik baru ditampilkan sekali. Simpan sekarang.', rotate_fail:'Gagal memutar token pemilik.', owner_token_label:'Token pemilik baru',
+    add_share_label:'Tambah link bagian lain', add_share_ph:'Tempel link bagian', add_share_btn:'Tambah bagian', combine_btn:'Gabungkan bagian',
+    share_progress:'{n} dari {m} bagian terkumpul. Tambah bagian lain.', share_ready:'Semua bagian terkumpul. Membuka rahasia.',
+    share_invalid:'Link itu tidak berisi bagian yang valid.', share_duplicate:'Bagian itu sudah ditambahkan.', share_wrong_drop:'Bagian itu milik rahasia lain.'
+  },
+  es:{
+    split_toggle:'Dividir la clave en partes', split_hint:'Elige un metodo: passphrase o division.',
+    split_hint_split:'La passphrase se desactiva con la division activa.', split_hint_pass:'La division se desactiva con la passphrase activa.',
+    threshold_label:'Partes necesarias (M)', shares_label:'Total de partes (N)', split_detail:'Cada enlace se abre una vez. M partes reconstruyen la clave.',
+    share_links_title:'Enlaces para los receptores', share_copy:'Copiar parte', share_copied:'Parte copiada!',
+    result_warn_shamir:'Guarda todos los enlaces. Cada uno se abre una vez. M partes reconstruyen la clave.',
+    qr_no_fit:'El enlace es demasiado largo para el QR. Usa copiar.',
+    rotate_btn:'Rotar token', rotate_done:'Nuevo token de propietario mostrado una vez. Guardalo.', rotate_fail:'No se pudo rotar el token.', owner_token_label:'Nuevo token de propietario',
+    add_share_label:'Añadir otra parte', add_share_ph:'Pega un enlace de parte', add_share_btn:'Añadir parte', combine_btn:'Combinar partes',
+    share_progress:'{n} de {m} partes recogidas. Añade otra.', share_ready:'Todas las partes listas. Mostrando el secreto.',
+    share_invalid:'Ese enlace no tiene una parte valida.', share_duplicate:'Esa parte ya se añadio.', share_wrong_drop:'Esa parte es de otro secreto.',
+    status_btn:'Ver estado', revoke_btn:'Revocar secreto', extend_btn:'Extender 24 h'
+  },
+  fr:{
+    split_toggle:'Diviser la cle en parts', split_hint:'Choisissez une methode: passphrase ou division.',
+    split_hint_split:'La passphrase est desactivee quand la division est activee.', split_hint_pass:'La division est desactivee quand la passphrase est activee.',
+    threshold_label:'Parts necessaires (M)', shares_label:'Total des parts (N)', split_detail:'Chaque lien ne sert qu une fois. M parts reconstruisent la cle.',
+    share_links_title:'Liens destinataires', share_copy:'Copier la part', share_copied:'Part copiee!',
+    result_warn_shamir:'Enregistrez tous les liens. Chacun ne sert qu une fois. M parts reconstruisent la cle.',
+    qr_no_fit:'Lien trop long pour le QR. Utilisez le bouton copier.',
+    rotate_btn:'Renouveler le token', rotate_done:'Nouveau token proprietaire affiche une seule fois. Enregistrez-le.', rotate_fail:'Impossible de renouveler le token.', owner_token_label:'Nouveau token proprietaire',
+    add_share_label:'Ajouter une autre part', add_share_ph:'Collez un lien de part', add_share_btn:'Ajouter la part', combine_btn:'Combiner les parts',
+    share_progress:'{n} parts sur {m} collectees. Ajoutez-en une autre.', share_ready:'Toutes les parts sont la. Affichage du secret.',
+    share_invalid:'Ce lien ne contient aucune part valide.', share_duplicate:'Cette part deja ajoutee.', share_wrong_drop:'Cette part appartient a un autre secret.',
+    status_btn:'Voir le statut', revoke_btn:'Revoquer', extend_btn:'Prolonger 24 h'
+  },
+  ja:{
+    split_toggle:'鍵を分散する', split_hint:'方法はどちらか一方: passphrase または分散。',
+    split_hint_split:'分散中は passphrase を無効にします。', split_hint_pass:'passphrase 使用中は分散を無効にします。',
+    threshold_label:'必要な断片 (M)', shares_label:'断片の総数 (N)', split_detail:'各リンクは一度だけ開けます。M 個で鍵を復元します。',
+    share_links_title:'受取人用リンク', share_copy:'断片をコピー', share_copied:'断片をコピーしました',
+    result_warn_shamir:'すべてのリンクを保存してください。各リンクは一度だけ有効です。M 個で鍵を復元します。',
+    qr_no_fit:'リンクが長すぎて QR にできません。コピーを使ってください。',
+    rotate_btn:'トークンを更新', rotate_done:'新しいオーナートークンを一度だけ表示します。保存してください。', rotate_fail:'トークンを更新できませんでした。', owner_token_label:'新しいオーナートークン',
+    add_share_label:'別の断片リンクを追加', add_share_ph:'断片リンクを貼り付け', add_share_btn:'断片を追加', combine_btn:'断片を結合',
+    share_progress:'{n} / {m} 個の断片を収集しました。もう一つ追加してください。', share_ready:'すべての断片が揃いました。秘密を表示します。',
+    share_invalid:'このリンクには有効な断片がありません。', share_duplicate:'この断片はすでに追加されています。', share_wrong_drop:'この断片は別の秘密のものです。',
+    status_btn:'状態を確認', revoke_btn:'取り消す', extend_btn:'24時間延長'
+  },
+  de:{
+    tagline:'Einmal senden. Nach dem Lesen verschwunden.', secret_label:'Geheimnis', secret_ph:'Passwort, Token oder Notiz einfuegen…', or:'oder',
+    attach_file:'Kleine Datei anhaengen (max. 2 MB)', ttl_label:'Ablauf', reads_label:'Max. Aufrufe',
+    ttl_10m:'10 Minuten', ttl_1h:'1 Stunde', ttl_24h:'24 Stunden', ttl_7d:'7 Tage',
+    pass_toggle:'Link mit Passphrase schuetzen', pass_ph:'Passphrase (getrennt teilen)', pass_confirm_ph:'Passphrase bestaetigen', iter_label:'PBKDF2-Iterationen',
+    pass_hint:'PBKDF2-SHA-256 · der Server sieht den Schluessel nie.',
+    split_toggle:'Schluessel in Anteile teilen', split_hint:'Nur eine Methode waehlen: Passphrase oder Teilung.',
+    split_hint_split:'Passphrase ist deaktiviert, solange die Teilung aktiv ist.', split_hint_pass:'Teilung ist deaktiviert, solange eine Passphrase aktiv ist.',
+    threshold_label:'Benoeigte Anteile (M)', shares_label:'Anteile gesamt (N)', split_detail:'Jeder Link funktioniert einmal. M Anteile stellen den Schluessel wieder her.',
+    create_btn:'Link erstellen', result_title:'Dein Geheimnislink', copy:'Kopieren', copied:'Kopiert!',
+    result_warn:'Link jetzt speichern. Das Fragment (#…) wird nie an den Server gesendet.',
+    result_warn_pass:'Die Passphrase steht nicht im Link. Getrennt teilen.',
+    result_warn_shamir:'Alle Links speichern. Jeder funktioniert einmal. M Anteile stellen den Schluessel her.',
+    share_links_title:'Links fuer Empfaenger', share_copy:'Anteil kopieren', share_copied:'Anteil kopiert!',
+    create_another:'Neues Geheimnis erstellen', status_btn:'Status pruefen', revoke_btn:'Geheimnis widerrufen', extend_btn:'24 Std. verlaengern',
+    rotate_btn:'Token rotieren', rotate_done:'Neuer Inhabertoken einmal angezeigt. Jetzt speichern.', rotate_fail:'Token konnte nicht rotiert werden.', owner_token_label:'Neuer Inhabertoken',
+    share:'Teilen', qr_shown:'QR-Code angezeigt', qr_no_fit:'Link zu lang fuer QR. Bitte kopieren.',
+    undo:'Rueckgaengig', revealed:'Geheimnis angezeigt', pass_mismatch:'Passphrases stimmen nicht ueberein', weak_pass:'Schwache Passphrase', good_pass:'Starke Passphrase', expired_in:'Laeuft ab in',
+    reveal_title:'Ein Geheimnis wartet', reveal_body:'Nur einmal oeffnen. Danach wird es vom Server geloescht.',
+    reveal_btn:'Geheimnis anzeigen', pass_reveal_ph:'Passphrase',
+    add_share_label:'Weiteren Anteil-Link hinzufuegen', add_share_ph:'Anteil-Link einfuegen', add_share_btn:'Anteil hinzufuegen', combine_btn:'Anteile kombinieren',
+    share_progress:'{n} von {m} Anteilen gesammelt. Weiteren hinzufuegen.', share_ready:'Alle Anteile vorhanden. Geheimnis wird angezeigt.',
+    share_invalid:'Dieser Link enthaelt keinen gueltigen Anteil.', share_duplicate:'Dieser Anteil wurde schon hinzugefuegt.', share_wrong_drop:'Dieser Anteil gehoert zu einem anderen Geheimnis.',
+    download_btn:'Datei herunterladen', copy_secret:'In die Zwischenablage kopieren',
+    err_title:'Kein Geheimnis hier', err_body:'Bereits gelesen, abgelaufen oder nie vorhanden.',
+    zero_knowledge:'Zero-Knowledge, einmal lesen', link_copied:'Link kopiert!',
+    file_too_big:'Datei ueberschreitet 2 MB.', secret_too_big:'Geheimnis ueberschreitet 64 KB.',
+    create_fail:'Geheimnis konnte nicht erstellt werden.', rate_limited:'Zu viele Anfragen. Bitte warten.', decrypt_fail:'Entschluesselung fehlgeschlagen.'
+  },
+  pt:{
+    tagline:'Envie uma vez. Desaparece apos a leitura.', secret_label:'Segredo', secret_ph:'Cole uma senha, token ou nota…', or:'ou',
+    attach_file:'Anexar arquivo pequeno (max. 2 MB)', ttl_label:'Expiracao', reads_label:'Max. leituras',
+    ttl_10m:'10 minutos', ttl_1h:'1 hora', ttl_24h:'24 horas', ttl_7d:'7 dias',
+    pass_toggle:'Proteger o link com passphrase', pass_ph:'Passphrase (compartilhe a parte)', pass_confirm_ph:'Confirmar passphrase', iter_label:'Iteracoes PBKDF2',
+    pass_hint:'PBKDF2-SHA-256 · o servidor nunca ve a chave.',
+    split_toggle:'Dividir a chave em partes', split_hint:'Escolha apenas um metodo: passphrase ou divisao.',
+    split_hint_split:'A passphrase fica desativada enquanto a divisao esta ativa.', split_hint_pass:'A divisao fica desativada enquanto a passphrase esta ativa.',
+    threshold_label:'Partes necessarias (M)', shares_label:'Total de partes (N)', split_detail:'Cada link funciona uma vez. M partes reconstruem a chave.',
+    create_btn:'Criar link', result_title:'Seu link secreto', copy:'Copiar', copied:'Copiado!',
+    result_warn:'Salve este link agora. O fragmento (#…) nunca e enviado ao servidor.',
+    result_warn_pass:'A passphrase nao esta no link. Compartilhe a parte.',
+    result_warn_shamir:'Salve todos os links. Cada um funciona uma vez. M partes reconstruem a chave.',
+    share_links_title:'Links para os destinatarios', share_copy:'Copiar parte', share_copied:'Parte copiada!',
+    create_another:'Criar outro segredo', status_btn:'Ver status', revoke_btn:'Revogar segredo', extend_btn:'Estender 24 h',
+    rotate_btn:'Rotacionar token', rotate_done:'Novo token do proprietario exibido uma vez. Salve agora.', rotate_fail:'Nao foi possivel rotacionar o token.', owner_token_label:'Novo token do proprietario',
+    share:'Compartilhar', qr_shown:'QR code exibido', qr_no_fit:'Link longo demais para QR. Use copiar.',
+    undo:'Desfazer', revealed:'Segredo revelado', pass_mismatch:'As passphrases nao coincidem', weak_pass:'Passphrase fraca', good_pass:'Passphrase forte', expired_in:'Expira em',
+    reveal_title:'Um segredo espera por voce', reveal_body:'So pode ser aberto uma vez. Depois e removido do servidor.',
+    reveal_btn:'Mostrar segredo', pass_reveal_ph:'Passphrase',
+    add_share_label:'Adicionar outro link de parte', add_share_ph:'Cole um link de parte', add_share_btn:'Adicionar parte', combine_btn:'Combinar partes',
+    share_progress:'{n} de {m} partes coletadas. Adicione outra.', share_ready:'Todas as partes prontas. Mostrando o segredo.',
+    share_invalid:'Esse link nao tem uma parte valida.', share_duplicate:'Essa parte ja foi adicionada.', share_wrong_drop:'Essa parte pertence a outro segredo.',
+    download_btn:'Baixar arquivo', copy_secret:'Copiar para a area de transferencia',
+    err_title:'Nenhum segredo aqui', err_body:'Ja lido, expirado ou inexistente.',
+    zero_knowledge:'zero-knowledge, leitura unica', link_copied:'Link copiado!',
+    file_too_big:'Arquivo maior que 2 MB.', secret_too_big:'Segredo maior que 64 KB.',
+    create_fail:'Nao foi possivel criar o segredo.', rate_limited:'Muitas solicitacoes. Aguarde.', decrypt_fail:'Falha ao descriptografar.'
+  },
+  ar:{
+    tagline:'أرسل مرة واحدة. يختفي بعد القراءة.', secret_label:'السر', secret_ph:'الصق كلمة مرور أو رمزا أو ملاحظة…', or:'أو',
+    attach_file:'إرفاق ملف صغير (بحد أقصى 2 ميغابايت)', ttl_label:'انتهاء الصلاحية', reads_label:'أقصى عدد فتحات',
+    ttl_10m:'10 دقائق', ttl_1h:'ساعة واحدة', ttl_24h:'24 ساعة', ttl_7d:'7 أيام',
+    pass_toggle:'حماية الرابط بعبارة مرور', pass_ph:'عبارة المرور (شاركها عبر قناة أخرى)', pass_confirm_ph:'تأكيد عبارة المرور', iter_label:'تكرارات PBKDF2',
+    pass_hint:'PBKDF2-SHA-256 · الخادم لا يرى المفتاح أبدا.',
+    split_toggle:'تقسيم المفتاح إلى أجزاء', split_hint:'اختر طريقة واحدة: عبارة المرور أو التقسيم.',
+    split_hint_split:'عبارة المرور معطلة أثناء تشغيل التقسيم.', split_hint_pass:'التقسيم معطل أثناء تشغيل عبارة المرور.',
+    threshold_label:'الأجزاء المطلوبة (M)', shares_label:'إجمالي الأجزاء (N)', split_detail:'كل رابط يعمل مرة واحدة. M جزءا يعيد بناء المفتاح.',
+    create_btn:'إنشاء رابط', result_title:'رابطك السري', copy:'نسخ', copied:'تم النسخ!',
+    result_warn:'احفظ الرابط الآن. الجزء (#…) لا يرسل إلى الخادم أبدا.',
+    result_warn_pass:'عبارة المرور ليست في الرابط. شاركها عبر قناة أخرى.',
+    result_warn_shamir:'احفظ كل الروابط. كل رابط يعمل مرة واحدة. M جزءا يعيد بناء المفتاح.',
+    share_links_title:'روابط المستلمين', share_copy:'نسخ الجزء', share_copied:'تم نسخ الجزء!',
+    create_another:'إنشاء سر آخر', status_btn:'التحقق من الحالة', revoke_btn:'إلغاء السر', extend_btn:'تمديد 24 ساعة',
+    rotate_btn:'تدوير الرمز', rotate_done:'ظهر رمز المالك الجديد مرة واحدة. احفظه الآن.', rotate_fail:'تعذر تدوير الرمز.', owner_token_label:'رمز المالك الجديد',
+    share:'مشاركة', qr_shown:'تم عرض رمز QR', qr_no_fit:'الرابط طويل جدا لرمز QR. استخدم النسخ.',
+    undo:'تراجع', revealed:'تم عرض السر', pass_mismatch:'عبارتا المرور غير متطابقتين', weak_pass:'عبارة مرور ضعيفة', good_pass:'عبارة مرور قوية', expired_in:'ينتهي في',
+    reveal_title:'سر ينتظرك', reveal_body:'يمكن فتحه مرة واحدة فقط. بعد العرض يحذف من الخادم.',
+    reveal_btn:'عرض السر', pass_reveal_ph:'عبارة المرور',
+    add_share_label:'إضافة رابط جزء آخر', add_share_ph:'الصق رابط جزء', add_share_btn:'إضافة جزء', combine_btn:'دمج الأجزاء',
+    share_progress:'تم جمع {n} من {m} جزءا. أضف جزءا آخر.', share_ready:'كل الأجزاء جاهزة. جار عرض السر.',
+    share_invalid:'هذا الرابط لا يحتوي على جزء صالح.', share_duplicate:'تمت إضافة هذا الجزء بالفعل.', share_wrong_drop:'هذا الجزء لسر آخر.',
+    download_btn:'تنزيل الملف', copy_secret:'نسخ إلى الحافظة',
+    err_title:'لا يوجد سر هنا', err_body:'تمت قراءته أو انتهت صلاحيته أو لم يكن موجودا.',
+    zero_knowledge:'معرفة صفرية، قراءة واحدة', link_copied:'تم نسخ الرابط!',
+    file_too_big:'الملف أكبر من 2 ميغابايت.', secret_too_big:'السر أكبر من 64 كيلوبايت.',
+    create_fail:'تعذر إنشاء السر. حاول مرة أخرى.', rate_limited:'طلبات كثيرة. انتظر قليلا.', decrypt_fail:'فشل فك التشفير.'
+  },
+  ko:{
+    tagline:'한 번 보내고. 읽으면 사라집니다.', secret_label:'비밀', secret_ph:'비밀번호, 토큰 또는 메모를 붙여넣기…', or:'또는',
+    attach_file:'작은 파일 첨부 (최대 2MB)', ttl_label:'만료', reads_label:'최대 열기 횟수',
+    ttl_10m:'10분', ttl_1h:'1시간', ttl_24h:'24시간', ttl_7d:'7일',
+    pass_toggle:'암호 문구로 링크 보호', pass_ph:'암호 문구 (별도 채널로 공유)', pass_confirm_ph:'암호 문구 확인', iter_label:'PBKDF2 반복 횟수',
+    pass_hint:'PBKDF2-SHA-256 · 서버는 키를 볼 수 없습니다.',
+    split_toggle:'키를 여러 조각으로 나누기', split_hint:'한 가지 방식만 선택: 암호 문구 또는 분할.',
+    split_hint_split:'분할이 켜져 있으면 암호 문구가 비활성화됩니다.', split_hint_pass:'암호 문구가 켜져 있으면 분할이 비활성화됩니다.',
+    threshold_label:'필요한 조각 (M)', shares_label:'전체 조각 (N)', split_detail:'각 링크는 한 번만 열립니다. M개 조각으로 키를 복원합니다.',
+    create_btn:'링크 만들기', result_title:'비밀 링크', copy:'복사', copied:'복사됨!',
+    result_warn:'지금 링크를 저장하세요. 조각 (#…)은 서버로 전송되지 않습니다.',
+    result_warn_pass:'암호 문구는 링크에 없습니다. 별도 채널로 공유하세요.',
+    result_warn_shamir:'모든 링크를 저장하세요. 각 링크는 한 번만 열립니다. M개 조각으로 키를 복원합니다.',
+    share_links_title:'받는 사람용 링크', share_copy:'조각 복사', share_copied:'조각 복사됨!',
+    create_another:'다른 비밀 만들기', status_btn:'상태 확인', revoke_btn:'비밀 취소', extend_btn:'24시간 연장',
+    rotate_btn:'토큰 교체', rotate_done:'새 소유자 토큰이 한 번 표시됩니다. 지금 저장하세요.', rotate_fail:'토큰을 교체하지 못했습니다.', owner_token_label:'새 소유자 토큰',
+    share:'공유', qr_shown:'QR 코드 표시', qr_no_fit:'링크가 너무 길어 QR을 만들 수 없습니다. 복사를 사용하세요.',
+    undo:'취소', revealed:'비밀 표시됨', pass_mismatch:'암호 문구가 일치하지 않습니다', weak_pass:'약한 암호 문구', good_pass:'강한 암호 문구', expired_in:'만료까지',
+    reveal_title:'비밀이 기다립니다', reveal_body:'한 번만 열 수 있습니다. 표시 후 서버에서 삭제됩니다.',
+    reveal_btn:'비밀 표시', pass_reveal_ph:'암호 문구',
+    add_share_label:'다른 조각 링크 추가', add_share_ph:'조각 링크 붙여넣기', add_share_btn:'조각 추가', combine_btn:'조각 합치기',
+    share_progress:'{n}/{m}개 조각을 모았습니다. 다른 조각을 추가하세요.', share_ready:'모든 조각이 모였습니다. 비밀을 표시합니다.',
+    share_invalid:'이 링크에는 유효한 조각이 없습니다.', share_duplicate:'이 조각은 이미 추가되었습니다.', share_wrong_drop:'이 조각은 다른 비밀의 것입니다.',
+    download_btn:'파일 다운로드', copy_secret:'클립보드에 복사',
+    err_title:'여기에 비밀이 없습니다', err_body:'이미 읽었거나 만료되었거나 존재하지 않았습니다.',
+    zero_knowledge:'제로 지식, 한 번 읽기', link_copied:'링크 복사됨!',
+    file_too_big:'파일이 2MB를 초과합니다.', secret_too_big:'비밀이 64KB를 초과합니다.',
+    create_fail:'비밀을 만들지 못했습니다.', rate_limited:'요청이 너무 많습니다. 잠시 기다리세요.', decrypt_fail:'복호화에 실패했습니다.'
+  },
+  hi:{
+    tagline:'एक बार भेजें। पढ़ते ही मिट जाए।', secret_label:'गुप्त', secret_ph:'पासवर्ड, टोकन या नोट चिपकाएँ…', or:'या',
+    attach_file:'छोटी फ़ाइल जोड़ें (अधिकतम 2 MB)', ttl_label:'समाप्ति', reads_label:'अधिकतम बार खोलें',
+    ttl_10m:'10 मिनट', ttl_1h:'1 घंटा', ttl_24h:'24 घंटे', ttl_7d:'7 दिन',
+    pass_toggle:'लिंक को पासफ़्रेज़ से सुरक्षित करें', pass_ph:'पासफ़्रेज़ (अलग चैनल से साझा करें)', pass_confirm_ph:'पासफ़्रेज़ की पुष्टि करें', iter_label:'PBKDF2 पुनरावृत्ति',
+    pass_hint:'PBKDF2-SHA-256 · सर्वर को कभी कुंजी नहीं दिखती।',
+    split_toggle:'कुंजी को हिस्सों में बाँटें', split_hint:'एक ही तरीका चुनें: पासफ़्रेज़ या बँटवारा।',
+    split_hint_split:'बँटवारा चालू रहने पर पासफ़्रेज़ बंद है।', split_hint_pass:'पासफ़्रेज़ चालू रहने पर बँटवारा बंद है।',
+    threshold_label:'आवश्यक हिस्से (M)', shares_label:'कुल हिस्से (N)', split_detail:'हर लिंक एक बार खुलता है। M हिस्से कुंजी को फिर बनाते हैं।',
+    create_btn:'लिंक बनाएँ', result_title:'आपका गुप्त लिंक', copy:'कॉपी', copied:'कॉपी हो गया!',
+    result_warn:'यह लिंक अभी सहेजें। भाग (#…) कभी सर्वर को नहीं भेजा जाता।',
+    result_warn_pass:'पासफ़्रेज़ लिंक में नहीं है। इसे अलग चैनल से साझा करें।',
+    result_warn_shamir:'सभी लिंक सहेजें। हर लिंक एक बार खुलता है। M हिस्से कुंजी बनाते हैं।',
+    share_links_title:'प्राप्तकर्ताओं के लिंक', share_copy:'हिस्सा कॉपी करें', share_copied:'हिस्सा कॉपी हो गया!',
+    create_another:'दूसरा गुप्त बनाएँ', status_btn:'स्थिति देखें', revoke_btn:'गुप्त रद्द करें', extend_btn:'24 घंटे बढ़ाएँ',
+    rotate_btn:'टोकन घुमाएँ', rotate_done:'नया स्वामी टोकन एक बार दिखाया गया। अभी सहेजें।', rotate_fail:'टोकन घुमाया नहीं जा सका।', owner_token_label:'नया स्वामी टोकन',
+    share:'साझा करें', qr_shown:'QR कोड दिखाया गया', qr_no_fit:'लिंक QR के लिए बहुत लंबा है। कॉपी का उपयोग करें।',
+    undo:'वापस ले लें', revealed:'गुप्त दिखाया गया', pass_mismatch:'पासफ़्रेज़ मेल नहीं खाते', weak_pass:'कमज़ोर पासफ़्रेज़', good_pass:'मज़बूत पासफ़्रेज़', expired_in:'समाप्ति में',
+    reveal_title:'एक गुप्त आपका इंतज़ार कर रहा है', reveal_body:'इसे केवल एक बार खोला जा सकता है। दिखाने पर सर्वर से हटा दिया जाता है।',
+    reveal_btn:'गुप्त दिखाएँ', pass_reveal_ph:'पासफ़्रेज़',
+    add_share_label:'दूसरा हिस्सा लिंक जोड़ें', add_share_ph:'हिस्सा लिंक चिपकाएँ', add_share_btn:'हिस्सा जोड़ें', combine_btn:'हिस्से मिलाएँ',
+    share_progress:'{n} / {m} हिस्से मिले। दूसरा हिस्सा जोड़ें।', share_ready:'सभी हिस्से मिल गए। गुप्त दिखाया जा रहा है।',
+    share_invalid:'इस लिंक में मान्य हिस्सा नहीं है।', share_duplicate:'यह हिस्सा पहले ही जोड़ा जा चुका है।', share_wrong_drop:'यह हिस्सा दूसरे गुप्त का है।',
+    download_btn:'फ़ाइल डाउनलोड करें', copy_secret:'क्लिपबोर्ड पर कॉपी करें',
+    err_title:'यहाँ कोई गुप्त नहीं है', err_body:'यह पहले पढ़ा जा चुका है, समाप्त हो गया है, या कभी था ही नहीं।',
+    zero_knowledge:'शून्य-ज्ञान, एक बार पढ़ें', link_copied:'लिंक कॉपी हो गया!',
+    file_too_big:'फ़ाइल 2 MB से बड़ी है।', secret_too_big:'गुप्त 64 KB सीमा से अधिक है।',
+    create_fail:'गुप्त नहीं बनाया जा सका।', rate_limited:'बहुत से अनुरोध। कृपया थोड़ा प्रतीक्षा करें।', decrypt_fail:'डिक्रिप्शन विफल रहा।'
+  }
+};
+for(const code of Object.keys(V3_STRINGS)){
+  if(!I18N[code]) I18N[code]={};
+  Object.assign(I18N[code], V3_STRINGS[code]);
+}
+
 const navLang=(navigator.language||'en').toLowerCase();
-const lang = ['id','in','es','fr','ja'].find(p=>navLang.startsWith(p)) || 'en';
+const selectedLang=['id','in','es','fr','ja','de','pt','ar','ko','hi'].find(p=>navLang.startsWith(p));
+const lang = selectedLang==='in' ? 'id' : (selectedLang || 'en');
 const T = I18N[lang];
 document.documentElement.lang = lang;
+document.documentElement.dir = lang==='ar' ? 'rtl' : 'ltr';
 
 function applyI18n(){
   document.querySelectorAll('[data-i18n]').forEach(el=>{ const v=T[el.dataset.i18n]; if(v) el.textContent=v; });
   document.querySelectorAll('[data-i18n-ph]').forEach(el=>{ const v=T[el.dataset.i18nPh]||T[el.dataset.i18n_ph]; if(v) el.placeholder=v; });
   document.getElementById('tagline').textContent = T.tagline;
-  document.title = lang==='id' ? 'Cache22  -  Kirim sekali. Hilang setelah dibaca.' : 'Cache22  -  Send once. Gone after reading.';
+  document.title = 'Cache22  -  ' + T.tagline;
 }
 
 /* ---------- toast ---------- */
@@ -449,6 +726,72 @@ async function unwrapKey(wrap, passphrase){
   return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM', iv}, kek, wrapped));
 }
 
+/* ---------- GF(256) with AES polynomial 0x11b ---------- */
+function gfMul(a,b){
+  let x=0; a&=255; b&=255;
+  while(b){
+    if(b&1) x^=a;
+    const hi=a&128; a=(a<<1)&255;
+    if(hi) a^=0x1b;
+    b>>=1;
+  }
+  return x&255;
+}
+function gfPow(a,n){
+  let r=1;
+  while(n>0){ if(n&1) r=gfMul(r,a); a=gfMul(a,a); n>>=1; }
+  return r;
+}
+function gfInv(a){ if(!a) throw new Error('gf_zero'); return gfPow(a,254); }
+
+/* Degree M-1 polynomial per key byte. Leading coefficient is never zero. */
+function shamirSplit(rawKey, threshold, total){
+  const degree=threshold-1;
+  const coeffs=crypto.getRandomValues(new Uint8Array(degree*KEY_BYTES));
+  const shares=[];
+  for(let x=1;x<=total;x++){
+    const share=new Uint8Array(1+KEY_BYTES);
+    share[0]=x;
+    for(let j=0;j<KEY_BYTES;j++){
+      let y=coeffs[(degree-1)*KEY_BYTES+j] || 1;
+      for(let c=degree-2;c>=0;c--) y=gfMul(y,x)^coeffs[c*KEY_BYTES+j];
+      y=gfMul(y,x)^rawKey[j];
+      share[1+j]=y;
+    }
+    shares.push(share);
+  }
+  return shares;
+}
+
+/* Lagrange interpolation at x=0. Subtraction equals XOR in GF(256). */
+function shamirCombine(tokens, threshold){
+  const pts=[]; const seen=new Set();
+  for(const token of tokens){
+    let b;
+    try{ b=b64uDecode(token); }catch(_){ continue; }
+    if(!b || b.length!==1+KEY_BYTES) continue;
+    const x=b[0];
+    if(x<1 || x>255 || seen.has(x)) continue;
+    seen.add(x); pts.push({x,y:b.subarray(1)});
+    if(pts.length===threshold) break;
+  }
+  if(pts.length<threshold) throw new Error('need_more');
+  const out=new Uint8Array(KEY_BYTES);
+  for(let j=0;j<KEY_BYTES;j++){
+    let value=0;
+    for(let i=0;i<threshold;i++){
+      let term=pts[i].y[j];
+      for(let k=0;k<threshold;k++){
+        if(k===i) continue;
+        term=gfMul(term, gfMul(pts[k].x, gfInv(pts[i].x ^ pts[k].x)));
+      }
+      value^=term;
+    }
+    out[j]=value;
+  }
+  return out;
+}
+
 /* ---------- element refs ---------- */
 const $ = (id)=>document.getElementById(id);
 const isReadMode = /^\/d\/[A-Za-z0-9\-_]{1,64}\/?$/.test(location.pathname);
@@ -467,9 +810,32 @@ const charCount=$('charCount'), createBtn=$('createBtn'), createError=$('createE
 const resultBox=$('resultBox'), resultLink=$('resultLink'), resultWarn=$('resultWarn');
 const passToggle=$('passToggle'), passWrap=$('passWrap'), passphrase=$('passphrase');
 const passConfirm=$('passphraseConfirm'), passStrength=$('passStrength'), iterSel=$('iterSel');
+const splitToggle=$('splitToggle'), splitWrap=$('splitWrap'), splitHint=$('splitHint');
+const thresholdSel=$('thresholdSel'), sharesSel=$('sharesSel');
+const shareLinksWrap=$('shareLinksWrap'), shareLinks=$('shareLinks'), shareCopyRow=$('shareCopyRow');
 const MAX_TEXT=65536, MAX_FILE=2*1024*1024;
 let chosenFiles=[], busy=false, currentLink='';
-const ownerBox=$('ownerBox'), ownerOut=$('ownerOut');
+const ownerBox=$('ownerBox'), ownerOut=$('ownerOut'), rotateOut=$('rotateOut');
+
+function syncSharesOptions(){
+  const m=parseInt(thresholdSel.value,10);
+  for(const opt of sharesSel.options) opt.disabled = parseInt(opt.value,10)<m;
+  if(parseInt(sharesSel.value,10)<m) sharesSel.value=String(m);
+}
+function updateMutualHint(){
+  splitHint.textContent = splitToggle.checked ? T.split_hint_split : (passToggle.checked ? T.split_hint_pass : T.split_hint);
+}
+function renderShareCopyButtons(tokens, url){
+  shareCopyRow.innerHTML='';
+  tokens.forEach((token,i)=>{
+    const b=document.createElement('button');
+    b.type='button'; b.className='iconbtn';
+    b.textContent=T.share_copy+' '+(i+1);
+    b.setAttribute('aria-label',T.share_copy+' '+(i+1));
+    b.addEventListener('click',()=>copyText(url+'#s.'+token, T.share_copied+' '+(i+1)));
+    shareCopyRow.appendChild(b);
+  });
+}
 
 function totalFileBytes(){ return chosenFiles.reduce((n,f)=>n+f.size,0); }
 function refreshCreateState(){
@@ -500,52 +866,169 @@ fileInput.addEventListener('change', ()=>{
   fileChip.style.display='flex'; refreshCreateState();
 });
 $('fileChipClear').addEventListener('click', clearFiles);
-passToggle.addEventListener('change', ()=>{ passWrap.style.display = passToggle.checked?'block':'none'; if(passToggle.checked) passphrase.focus(); refreshCreateState(); });
-passphrase.addEventListener('input', updateStrength);
-$('againBtn').addEventListener('click', ()=>{
-  resultBox.style.display='none'; qrBox.style.display='none'; secretText.value=''; clearFiles(); passphrase.value=''; passConfirm.value=''; passToggle.checked=false; passWrap.style.display='none'; refreshCreateState(); secretText.focus();
+passToggle.addEventListener('change', ()=>{
+  if(passToggle.checked && splitToggle.checked){
+    splitToggle.checked=false; splitWrap.hidden=true;
+  }
+  splitToggle.disabled=passToggle.checked;
+  $('readsSel').disabled=false;
+  passWrap.style.display=passToggle.checked?'block':'none';
+  if(passToggle.checked) passphrase.focus();
+  updateMutualHint(); refreshCreateState();
 });
-/* Minimal QR encoder: byte mode, ECC level L, versions 1-6, mask 0.
-   Implements GF(256), Reed-Solomon, function patterns and format info. */
+passphrase.addEventListener('input', updateStrength);
+splitToggle.addEventListener('change', ()=>{
+  if(splitToggle.checked && passToggle.checked){
+    passToggle.checked=false; passWrap.style.display='none';
+    passphrase.value=''; passConfirm.value='';
+  }
+  passToggle.disabled=splitToggle.checked;
+  $('readsSel').disabled=splitToggle.checked;
+  splitWrap.hidden=!splitToggle.checked;
+  if(splitToggle.checked){ syncSharesOptions(); thresholdSel.focus(); }
+  updateMutualHint(); refreshCreateState();
+});
+thresholdSel.addEventListener('change', syncSharesOptions);
+$('copyBtn').addEventListener('click', ()=>{ if(currentLink) copyText(currentLink, T.link_copied); });
+$('againBtn').addEventListener('click', ()=>{
+  resultBox.style.display='none'; qrBox.style.display='none';
+  shareLinksWrap.hidden=true; shareLinks.value=''; shareCopyRow.innerHTML='';
+  secretText.value=''; clearFiles(); passphrase.value=''; passConfirm.value='';
+  passToggle.checked=false; passWrap.style.display='none';
+  splitToggle.checked=false; splitWrap.hidden=true; passToggle.disabled=false; splitToggle.disabled=false;
+  $('readsSel').disabled=false;
+  thresholdSel.value='2'; sharesSel.value='2'; syncSharesOptions();
+  updateMutualHint(); refreshCreateState(); secretText.focus();
+});
+/* QR encoder: byte mode, ECC level L, versions 1-10, mask 0.
+   Tables: data codewords, EC codewords per block, block count. */
 function makeQR(text){
   const bytes=utf8.encode(text);
-  const caps=[19,34,55,80,108,136];
-  let ver=caps.findIndex(c=>bytes.length+3<=c);
-  if(ver<0){ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'); svg.setAttribute('viewBox','0 0 100 100'); return svg; }
-  ver++; const size=17+4*ver;
-  const dataCap=caps[ver-1];
-  const eccLen=[7,10,15,20,26,18][ver-1];
-  const eccTotal=eccLen*([1,1,1,1,1,2][ver-1]);
-  const blocks=[1,1,1,1,1,2][ver-1];
+  const dataCaps=[19,34,55,80,108,136,156,194,232,274];
+  const eccLens=[7,10,15,20,26,18,20,24,30,18];
+  const blockCounts=[1,1,1,1,1,2,2,2,2,4];
+  let ver=-1;
+  for(let v=1;v<=10;v++){
+    const byteCap=dataCaps[v-1]-(v<10?2:3);
+    if(bytes.length<=byteCap){ ver=v; break; }
+  }
+  if(ver<0){
+    const msg=document.createElement('p');
+    msg.className='qr-msg'; msg.textContent=T.qr_no_fit;
+    return msg;
+  }
+  const size=17+4*ver;
+  const dataCap=dataCaps[ver-1], ecc=eccLens[ver-1], blocks=blockCounts[ver-1];
   const per=Math.floor(dataCap/blocks), extra=dataCap-per*blocks;
+  const shortBlocks=blocks-extra;
   const bits=[]; const push=(v,n)=>{for(let i=n-1;i>=0;i--)bits.push((v>>i)&1)};
   push(4,4); push(bytes.length, ver<10?8:16); for(const b of bytes)push(b,8);
   for(let i=0;i<4&&bits.length<dataCap*8;i++)bits.push(0);
   while(bits.length%8)bits.push(0);
   const data=[]; for(let i=0;i<bits.length;i+=8){let v=0;for(let j=0;j<8;j++)v=(v<<1)|bits[i+j];data.push(v)};
   while(data.length<dataCap)data.push((data.length%2===0)?0xEC:0x11);
-  function gfMul(a,b){let x=0;while(b){if(b&1)x^=a;const hi=a&0x80;a=(a<<1)&255;if(hi)a^=0x1d;b>>=1}return x}
-  function polyMul(p,q){const r=new Array(p.length+q.length-1).fill(0);for(let i=0;i<p.length;i++)for(let j=0;j<q.length;j++)r[i+j]^=gfMul(p[i],q[j]);return r}
-  let gen=[1]; for(let i=0;i<eccLen;i++)gen=polyMul(gen,[1,(function exp(i){let x=1;for(let k=0;k<i;k++)x=gfMul(x,2);return x})(i)]);
-  const blocksData=[],blocksEcc=[]; let pos=0;
-  for(let b=0;b<blocks;b++){const len=per+(b<extra?1:0);const part=data.slice(pos,pos+len);pos+=len;blocksData.push(part);const rem=new Array(gen.length).fill(0);for(const byte of part){const factor=byte^rem[0];rem.shift();rem.push(0);for(let i=0;i<eccLen;i++)rem[i]^=gfMul(gen[i+1],factor)}blocksEcc.push(rem)}
-  const code=[];const maxData=Math.max(...blocksData.map(x=>x.length));
+  function polyMul(p,q){
+    const r=new Array(p.length+q.length-1).fill(0);
+    for(let i=0;i<p.length;i++)for(let j=0;j<q.length;j++)r[i+j]^=gfMul(p[i],q[j]);
+    return r;
+  }
+  let gen=[1];
+  for(let i=0;i<ecc;i++){
+    let a=1; for(let k=0;k<i;k++) a=gfMul(a,2);
+    gen=polyMul(gen,[1,a]);
+  }
+  const blocksData=[], blocksEcc=[]; let pos=0;
+  for(let b=0;b<blocks;b++){
+    const len=per+(b>=shortBlocks?1:0);
+    const part=data.slice(pos,pos+len); pos+=len;
+    blocksData.push(part);
+    const rem=new Array(ecc+1).fill(0);
+    for(const byte of part){
+      const factor=byte^rem[0]; rem.shift(); rem.push(0);
+      for(let i=0;i<ecc;i++) rem[i]^=gfMul(gen[i+1],factor);
+    }
+    blocksEcc.push(rem);
+  }
+  const code=[]; const maxData=Math.max(...blocksData.map(x=>x.length));
   for(let i=0;i<maxData;i++)for(let b=0;b<blocks;b++)if(i<blocksData[b].length)code.push(blocksData[b][i]);
-  for(let i=0;i<eccLen;i++)for(let b=0;b<blocks;b++)code.push(blocksEcc[b][i]);
+  for(let i=0;i<ecc;i++)for(let b=0;b<blocks;b++)code.push(blocksEcc[b][i]);
   const m=Array.from({length:size},()=>new Array(size).fill(null));
   const fn=Array.from({length:size},()=>new Array(size).fill(false));
   const set=(x,y,v)=>{m[y][x]=v;fn[y][x]=true};
-  function finder(ox,oy){for(let y=-1;y<=7;y++)for(let x=-1;x<=7;x++){const px=ox+x,py=oy+y;if(px<0||px>=size||py<0||py>=size)continue;const inBox=x>=0&&x<7&&y>=0&&y<7;const dark=inBox&&(x===0||x===6||y===0||y===6||(x>=2&&x<=4&&y>=2&&y<=4));set(px,py,dark?1:0)}}
-  finder(0,0);finder(size-7,0);finder(0,size-7);
-  for(let i=0;i<size;i++){if(!fn[6][i])set(i,6,i%2===0?1:0);if(!fn[i][6])set(6,i,i%2===0?1:0)}
-  if(ver>=2){const c=size-7;for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++)set(c+x,c+y,(Math.max(Math.abs(x),Math.abs(y))!==1)?1:0)}
+  function finder(ox,oy){
+    for(let y=-1;y<=7;y++)for(let x=-1;x<=7;x++){
+      const px=ox+x, py=oy+y;
+      if(px<0||px>=size||py<0||py>=size) continue;
+      const inBox=x>=0&&x<7&&y>=0&&y<7;
+      const dark=inBox&&(x===0||x===6||y===0||y===6||(x>=2&&x<=4&&y>=2&&y<=4));
+      set(px,py,dark?1:0);
+    }
+  }
+  finder(0,0); finder(size-7,0); finder(0,size-7);
+  const align=[6];
+  if(ver>=2){
+    const groups=Math.floor(ver/7)+2;
+    const step=Math.ceil((size-13)/(2*groups-2))*2;
+    for(let p=size-7;p>6;p-=step) align.unshift(p);
+    align.sort((a,b)=>a-b);
+    const last=align[align.length-1];
+    for(const cy of align)for(const cx of align){
+      if((cx===6&&cy===6)||(cx===6&&cy===last)||(cx===last&&cy===6)) continue;
+      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)
+        set(cx+dx,cy+dy,(Math.max(Math.abs(dx),Math.abs(dy))!==1)?1:0);
+    }
+  }
+  for(let i=0;i<size;i++){
+    if(!fn[6][i]) set(i,6,i%2===0?1:0);
+    if(!fn[i][6]) set(6,i,i%2===0?1:0);
+  }
   set(8,size-8,1);
-  let fmt=0b01000;let rem=fmt;for(let i=0;i<10;i++)rem=(rem<<1)^((rem>>9)*0x537);fmt=(fmt<<10|rem)^0x5412;
-  for(let i=0;i<15;i++){const bit=(fmt>>i)&1;if(i<6){set(8,i,bit);set(i,8,bit)}else if(i<8){set(8,i+1,bit);set(i+1,8,bit)}else{set(8,size-15+i,bit);set(size-15+i,8,bit)}}
-  let bi=0;for(let x=size-1;x>0;x-=2){if(x===6)x--;for(let i=0;i<size;i++){const y=(x+1&2)?size-1-i:i;for(let k=0;k<2;k++){const px=x-k;if(fn[y][px])continue;let bit=0;if(bi<code.length*8){bit=(code[bi>>3]>>(7-(bi&7)))&1;bi++}if((y+px)%2===0)bit^=1;m[y][px]=bit}}}
-  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 '+size+' '+size);svg.setAttribute('width','180');svg.setAttribute('height','180');
-  const bg=document.createElementNS('http://www.w3.org/2000/svg','rect');bg.setAttribute('width',size);bg.setAttribute('height',size);bg.setAttribute('fill','#fff');svg.appendChild(bg);
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(m[y][x]){const r=document.createElementNS('http://www.w3.org/2000/svg','rect');r.setAttribute('x',x);r.setAttribute('y',y);r.setAttribute('width',1);r.setAttribute('height',1);r.setAttribute('fill','#0E1014');svg.appendChild(r)}
+  let fmt=0b01000; let rem=fmt;
+  for(let i=0;i<10;i++) rem=(rem<<1)^((rem>>9)*0x537);
+  fmt=(fmt<<10|rem)^0x5412;
+  for(let i=0;i<15;i++){
+    const bit=(fmt>>i)&1;
+    if(i<6){ set(8,i,bit); set(i,8,bit); }
+    else if(i<8){ set(8,i+1,bit); set(i+1,8,bit); }
+    else { set(8,size-15+i,bit); set(size-15+i,8,bit); }
+  }
+  if(ver>=7){
+    let vrem=ver;
+    for(let i=0;i<12;i++) vrem=(vrem<<1)^((vrem>>>11)*0x1F25);
+    const vbits=(ver<<12)|vrem;
+    for(let i=0;i<18;i++){
+      const bit=(vbits>>>i)&1;
+      const a=size-11+(i%3), b=Math.floor(i/3);
+      set(a,b,bit); set(b,a,bit);
+    }
+  }
+  let bi=0;
+  for(let x=size-1;x>0;x-=2){
+    if(x===6) x--;
+    for(let i=0;i<size;i++){
+      const y=(x+1&2)?size-1-i:i;
+      for(let k=0;k<2;k++){
+        const px=x-k;
+        if(fn[y][px]) continue;
+        let bit=0;
+        if(bi<code.length*8){ bit=(code[bi>>3]>>(7-(bi&7)))&1; bi++; }
+        if((y+px)%2===0) bit^=1;
+        m[y][px]=bit;
+      }
+    }
+  }
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 '+size+' '+size);
+  svg.setAttribute('width','180'); svg.setAttribute('height','180');
+  const bg=document.createElementNS('http://www.w3.org/2000/svg','rect');
+  bg.setAttribute('width',size); bg.setAttribute('height',size); bg.setAttribute('fill','#fff');
+  svg.appendChild(bg);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(m[y][x]){
+    const r=document.createElementNS('http://www.w3.org/2000/svg','rect');
+    r.setAttribute('x',x); r.setAttribute('y',y);
+    r.setAttribute('width',1); r.setAttribute('height',1);
+    r.setAttribute('fill','#0E1014'); svg.appendChild(r);
+  }
   return svg;
 }
 const qrBox=$('qrBox');
@@ -554,9 +1037,11 @@ $('shareBtn').addEventListener('click', async ()=>{ if(!currentLink)return; if(n
 createBtn.addEventListener('click', async ()=>{
   if(busy) return; busy=true; refreshCreateState(); createError.style.display='none';
   try{
-    const ttl=$('ttlSel').value, maxReads=parseInt($('readsSel').value,10);
-    const usePass = passToggle.checked && passphrase.value.length>0;
-    if(passToggle.checked && passphrase.value!==passConfirm.value){ createError.textContent=T.pass_mismatch; createError.style.display='block'; busy=false; refreshCreateState(); return; }
+    const ttl=$('ttlSel').value;
+    let maxReads=parseInt($('readsSel').value,10);
+    const useSplit=splitToggle.checked;
+    const usePass=!useSplit && passToggle.checked && passphrase.value.length>0;
+    if(passToggle.checked && !useSplit && passphrase.value!==passConfirm.value){ createError.textContent=T.pass_mismatch; createError.style.display='block'; busy=false; refreshCreateState(); return; }
     let payload, kind='text', envelope;
     if(chosenFiles.length>1){
       envelope={v:2,kind:'files',files:[]};
@@ -570,41 +1055,108 @@ createBtn.addEventListener('click', async ()=>{
     const rawKey = await generateRawKey();
     payload = await encryptEnvelope(envelope, rawKey);
     const meta = { v:1 };
+    let shareTokens=[];
+    if(useSplit){
+      const m=parseInt(thresholdSel.value,10), n=parseInt(sharesSel.value,10);
+      shareTokens=shamirSplit(rawKey, m, n).map(part=>b64uEncode(part));
+      meta.shamir={threshold:m,total:n};
+      maxReads=n;
+    }
     if(usePass){ meta.has_passphrase=true; meta.pbkdf2=await wrapKey(rawKey, passphrase.value, parseInt(iterSel.value,10)); }
     const resp = await fetch('/api/drops', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({payload,ttl,max_reads:maxReads,kind,meta}) });
     if(resp.status===429){ throw new Error('rate_limited'); }
     if(!resp.ok){ throw new Error('create_failed'); }
     const data = await resp.json();
-    currentLink = usePass ? data.url : data.url + '#' + b64uEncode(rawKey);
+    currentLink = usePass ? data.url : (useSplit ? data.url+'#s.'+shareTokens[0] : data.url + '#' + b64uEncode(rawKey));
     if(data.owner_token){ ownerBox.style.display='block'; }
-    if(usePass){ window.__cache22OwnerToken=data.owner_token||''; }
+    rotateOut.hidden=true; rotateOut.textContent='';
     window.__cache22OwnerToken = data.owner_token||'';
     resultLink.value = currentLink;
-    resultWarn.textContent = usePass ? T.result_warn_pass : T.result_warn;
+    resultWarn.textContent = useSplit ? T.result_warn_shamir : (usePass ? T.result_warn_pass : T.result_warn);
+    if(useSplit){
+      shareLinksWrap.hidden=false;
+      shareLinks.value=shareTokens.map(token=>data.url+'#s.'+token).join('\n');
+      renderShareCopyButtons(shareTokens, data.url);
+    }else{
+      shareLinksWrap.hidden=true; shareLinks.value=''; shareCopyRow.innerHTML='';
+    }
     resultBox.style.display='block'; qrBox.style.display='none'; resultLink.focus(); resultLink.select();
   }catch(err){ createError.textContent=(err&&err.message==='rate_limited')?T.rate_limited:T.create_fail; createError.style.display='block'; }
   finally{ busy=false; refreshCreateState(); }
 });
 
 /* ============ READ FLOW ============ */
-let fragmentKey = null;
+const dropId = (location.pathname.match(/^\/d\/([A-Za-z0-9\-_]{1,64})\/?$/)||[])[1]||'';
+const SHARE_PREFIX='cache22.shares.';
+function shareKey(){ return SHARE_PREFIX+dropId; }
+function loadShares(){
+  try{
+    const raw=sessionStorage.getItem(shareKey());
+    const arr=raw?JSON.parse(raw):[];
+    return Array.isArray(arr)?arr.filter(x=>typeof x==='string'):[];
+  }catch(_){ return []; }
+}
+function saveShares(arr){
+  try{
+    if(arr.length) sessionStorage.setItem(shareKey(),JSON.stringify(arr));
+    else sessionStorage.removeItem(shareKey());
+  }catch(_){}
+}
+function clearShares(){ try{ sessionStorage.removeItem(shareKey()); }catch(_){} }
+function registerShare(token){
+  const arr=loadShares();
+  let x;
+  try{
+    const bytes=b64uDecode(token);
+    if(bytes.length!==1+KEY_BYTES) return {list:arr,duplicate:false};
+    x=bytes[0];
+  }catch(_){ return {list:arr,duplicate:false}; }
+  const found=arr.findIndex(t=>{ try{ return b64uDecode(t)[0]===x; }catch(_){ return false; } });
+  if(found>=0) return {list:arr,duplicate:true};
+  arr.push(token); saveShares(arr);
+  return {list:arr,duplicate:false};
+}
+function parseShareLink(value){
+  try{
+    const u=new URL(String(value).trim(), location.href);
+    const id=(u.pathname.match(/^\/d\/([A-Za-z0-9_-]{1,64})\/?$/)||[])[1]||'';
+    if(u.hash.indexOf('#s.')!==0) return null;
+    const token=u.hash.slice(3);
+    if(b64uDecode(token).length!==1+KEY_BYTES) return null;
+    return {id,token};
+  }catch(_){ return null; }
+}
+
+let fragmentKey=null, fragmentShareToken=null;
 (function captureAndStripFragment(){
   if(location.hash.length>1){
-    try{ fragmentKey = b64uDecode(location.hash.slice(1)); }catch(_){ fragmentKey = null; }
+    const frag=location.hash.slice(1);
+    if(frag.indexOf('s.')===0){
+      try{
+        const bytes=b64uDecode(frag.slice(2));
+        if(bytes.length===1+KEY_BYTES) fragmentShareToken=frag.slice(2);
+      }catch(_){}
+    }else{
+      try{ fragmentKey=b64uDecode(frag); }catch(_){ fragmentKey=null; }
+    }
     history.replaceState(null, '', location.pathname + location.search);
   }
 })();
+if(fragmentShareToken) registerShare(fragmentShareToken);
 
 const revealBtn=$('revealBtn'), revealPane=$('revealPane'), passPromptWrap=$('passPromptWrap'), revealPassphrase=$('revealPassphrase');
 const secretOut=$('secretOut'), doneRow=$('doneRow'), copySecretBtn=$('copySecretBtn');
 const fileOut=$('fileOut'), fileOutName=$('fileOutName'), downloadBtn=$('downloadBtn');
 const errorBox=$('errorBox');
-const dropId = (location.pathname.match(/^\/d\/([A-Za-z0-9\-_]{1,64})\/?$/)||[])[1]||'';
+const shamirBox=$('shamirBox'), shamirProgress=$('shamirProgress');
+const shareInput=$('shareInput'), addShareBtn=$('addShareBtn'), combineBtn=$('combineBtn');
 let revealedFile=null, revealedText=null, revealedFiles=[], revealedFileName='file', revealBusy=false, pendingData=null, lastRevealedAt=0;
+let shamirThreshold=0;
+function unlockRevealBtn(){ revealBusy=false; revealBtn.disabled=false; }
 function showError(){
   revealPane.style.display='none'; passPromptWrap.style.display='none';
   secretOut.style.display='none'; doneRow.style.display='none'; fileOut.style.display='none';
-  errorBox.style.display='block';
+  errorBox.style.display='block'; unlockRevealBtn();
 }
 function renderSecret(env){
   if(env.v===1 && env.kind==='file'){
@@ -621,34 +1173,80 @@ function renderSecret(env){
     revealPane.style.display='none'; secretOut.style.display='block'; doneRow.style.display='flex';
   }
   lastRevealedAt=Date.now();
+  const target = secretOut.style.display==='block' ? secretOut : (fileOut.style.display==='block' ? downloadBtn : null);
+  if(target) target.focus();
+}
+function updateShamirPanel(threshold){
+  shamirThreshold=threshold;
+  shamirBox.hidden=false;
+  const count=loadShares().length;
+  shamirProgress.textContent = count>=threshold
+    ? T.share_ready
+    : T.share_progress.replace('{n}',String(count)).replace('{m}',String(threshold));
+  combineBtn.disabled = count<threshold || !pendingData;
+}
+async function revealWithShares(env, threshold){
+  revealBusy=true; revealBtn.disabled=true;
+  try{
+    const key=shamirCombine(loadShares(), threshold);
+    const envelope=await decryptEnvelope(env, key);
+    clearShares();
+    renderSecret(envelope);
+  }catch(err){
+    clearShares();
+    if(err&&(err.name==='OperationError'||err.name==='SyntaxError')) toast(T.decrypt_fail);
+    else showError();
+  }finally{ unlockRevealBtn(); }
 }
 revealBtn.addEventListener('click', async ()=>{
   if(revealBusy) return; revealBusy=true; revealBtn.disabled=true;
   try{
     if(!pendingData){
       const resp = await fetch('/api/drops/'+encodeURIComponent(dropId)+'/read', { method:'POST' });
-      if(resp.status===429){ toast(T.rate_limited); revealBtn.disabled=false; revealBusy=false; return; }
+      if(resp.status===429){ toast(T.rate_limited); unlockRevealBtn(); return; }
       if(resp.status!==200){ showError(); return; }
       pendingData = await resp.json();
     }
     const env=pendingData.payload;
+    const metaShamir = pendingData.meta && pendingData.meta.shamir;
+    if(metaShamir){
+      const threshold=Math.min(5,Math.max(2,parseInt(metaShamir.threshold,10)||2));
+      updateShamirPanel(threshold);
+      if(loadShares().length>=threshold){ await revealWithShares(env, threshold); }
+      else unlockRevealBtn();
+      return;
+    }
     if(!fragmentKey && pendingData.meta && pendingData.meta.has_passphrase){
       if(passPromptWrap.style.display!=='block'){
         passPromptWrap.style.display='block'; revealPassphrase.focus();
-        revealBtn.disabled=false; revealBusy=false; revealBtn.textContent = lang==='id'?'Buka dengan passphrase':'Unlock with passphrase';
+        unlockRevealBtn(); revealBtn.textContent = lang==='id'?'Buka dengan passphrase':'Unlock with passphrase';
         return;
       }
       try{ fragmentKey=await unwrapKey(pendingData.meta.pbkdf2, revealPassphrase.value, pendingData.meta.pbkdf2.iterations); }
-      catch(_){ revealPassphrase.value=''; revealPassphrase.focus(); toast(T.decrypt_fail); revealBtn.disabled=false; revealBusy=false; return; }
+      catch(_){ revealPassphrase.value=''; revealPassphrase.focus(); toast(T.decrypt_fail); unlockRevealBtn(); return; }
     }
     if(!fragmentKey){ showError(); return; }
     const envelope = await decryptEnvelope(env, fragmentKey);
-    renderSecret(envelope); fragmentKey=null;
+    renderSecret(envelope); fragmentKey=null; unlockRevealBtn();
   }catch(err){
-    if(err&&(err.name==='OperationError'||err.name==='SyntaxError')){ toast(T.decrypt_fail); revealBtn.disabled=false; revealBusy=false; return; }
+    if(err&&(err.name==='OperationError'||err.name==='SyntaxError')){ toast(T.decrypt_fail); unlockRevealBtn(); return; }
     showError();
   }
 });
+addShareBtn.addEventListener('click', async ()=>{
+  const parsed=parseShareLink(shareInput.value);
+  if(!parsed){ toast(T.share_invalid); return; }
+  if(parsed.id && parsed.id!==dropId){ toast(T.share_wrong_drop); return; }
+  const result=registerShare(parsed.token);
+  shareInput.value='';
+  if(result.duplicate){ toast(T.share_duplicate); return; }
+  updateShamirPanel(shamirThreshold);
+  if(shamirThreshold && result.list.length>=shamirThreshold && pendingData){
+    await revealWithShares(pendingData.payload, shamirThreshold);
+  }
+});
+shareInput.addEventListener('keydown',(e)=>{ if(e.key==='Enter'){ e.preventDefault(); addShareBtn.click(); } });
+combineBtn.addEventListener('click',async()=>{ if(pendingData && shamirThreshold) await revealWithShares(pendingData.payload, shamirThreshold); });
 copySecretBtn.addEventListener('click', ()=>{ if(revealedText!=null) copyText(revealedText, T.copied); });
 downloadBtn.addEventListener('click', ()=>{
   if(revealedFiles.length){
@@ -676,13 +1274,53 @@ function ownerAPI(method,path,body){const id=(currentLink.match(/\/d\/([A-Za-z0-
 $('statusBtn').addEventListener('click',async()=>{const r=await ownerAPI('GET','/status');ownerBox.style.display='block';ownerOut.textContent=r?('HTTP '+r.status):'owner token unavailable';});
 $('revokeBtn').addEventListener('click',async()=>{const r=await ownerAPI('POST','/revoke');ownerOut.textContent=r?('HTTP '+r.status):'owner token unavailable';});
 $('extendBtn').addEventListener('click',async()=>{const r=await ownerAPI('POST','/extend',{ttl:'24h'});ownerOut.textContent=r?('HTTP '+r.status):'owner token unavailable';});
+$('rotateBtn').addEventListener('click',async()=>{
+  const r=await ownerAPI('POST','/rotate');
+  if(!r){ ownerOut.textContent=T.rotate_fail; return; }
+  let token='';
+  try{ const body=await r.json(); token=body.owner_token||body.token||''; }catch(_){}
+  if(r.ok && token){
+    rotateOut.hidden=false;
+    rotateOut.textContent=T.rotate_done+' '+T.owner_token_label+': '+token;
+    window.__cache22OwnerToken=token;
+  }else{
+    rotateOut.hidden=true; ownerOut.textContent=T.rotate_fail;
+  }
+});
 
 /* ============ init ============ */
 applyI18n();
 refreshCreateState();
-document.addEventListener('keydown',(e)=>{ if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){ e.preventDefault(); createBtn.click(); } if(e.key==='Escape'&&resultBox.style.display==='block'){ $('undoBtn').click(); } });
+updateMutualHint();
+syncSharesOptions();
+function clearRevealedResult(){
+  secretOut.textContent=''; secretOut.style.display='none';
+  fileOut.style.display='none'; doneRow.style.display='none'; errorBox.style.display='none';
+  revealedText=null; revealedFile=null; revealedFiles=[]; pendingData=null;
+  shamirBox.hidden=true; shareInput.value=''; clearShares();
+  revealPane.style.display=''; passPromptWrap.style.display='none';
+  revealBtn.textContent=T.reveal_btn; revealBtn.disabled=false; revealBusy=false;
+  revealBtn.focus();
+}
+document.addEventListener('keydown',(e)=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){ e.preventDefault(); createBtn.click(); }
+  if(e.key==='Escape'){
+    if(resultBox.style.display==='block'){ $('undoBtn').click(); return; }
+    clearRevealedResult();
+  }
+});
 const ttlSelNow=$('ttlSel'); if(ttlSelNow){ ttlSelNow.addEventListener('change',()=>{ const s=ttlSelNow.options[ttlSelNow.selectedIndex]; if(s) ttlSelNow.setAttribute('data-expiry', s.value); }); }
 // countdown display uses expires_at if the server embeds it in data attributes later; kept local for now
+
+/* PWA is opt-in. Server can set data-pwa="true" or window.__PWA_ENABLED__.
+   No service worker is registered by default. */
+(function registerPWA(){
+  const enabled = (typeof window.__PWA_ENABLED__==='boolean')
+    ? window.__PWA_ENABLED__
+    : document.body.dataset.pwa==='true';
+  if(!enabled || !('serviceWorker' in navigator)) return;
+  window.addEventListener('load',()=>{ navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{}); });
+})();
 
 </script>
 </body>

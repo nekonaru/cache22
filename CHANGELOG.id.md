@@ -2,6 +2,46 @@
 
 Semua perubahan penting di Cache22 didokumentasikan di sini. `CHANGELOG.md` (English) adalah sumber kebenaran; berkas ini terjemahan Indonesia.
 
+## v3.0.0 - 2026-11-29
+
+Rilis fitur besar: pembagian rahasia ambang, rotasi token pemilik, UI yang bisa dipakai offline, alur CLI terstruktur, dan kontrol operasional yang lebih dalam.
+
+### Fitur baru
+
+- **Pembagian ambang.** UI web dan CLI memecah kunci AES dengan Shamir over GF(256). M link bagian mana pun menyusun kembali kunci; lebih sedikit bagian tidak mengungkapkan apa pun.
+- **Rotasi token pemilik.** `POST /api/drops/{id}/rotate` mengganti token kendali secara atomik di kedua backend penyimpanan. Token lama langsung berhenti berfungsi.
+- **Metadata receipt bertanda tangan.** Receipt webhook, form, dan Slack kini menyertakan `event_id`, `sequence`, dan `sent_at` agar penerima bisa mendeteksi duplikat dan celah.
+- **Receipt SMTP.** `CACHE22_SMTP_*` mengirim notifikasi email hanya metadata lewat server mail milik operator.
+- **Kontrol notifikasi.** `CACHE22_NOTIFY_EVENTS` menyaring event yang dikirim dan `-webhook-retries` menambah retry terbatas dengan backoff singkat.
+- **CLI terstruktur.** `--json` berlaku pada create, get, dan perintah pemilik. `deadrop batch` membuat banyak drop dari JSONL, dan skrip completion mencakup bash, zsh, fish, serta PowerShell.
+- **Perintah penyimpanan.** `cache22 check` memvalidasi config sebelum start; `cache22 backup` dan `cache22 restore` menangani salinan bbolt.
+- **Shell bisa offline.** Service worker dan web manifest opsional hanya menyimpan shell UI, bukan halaman drop maupun respons API.
+- **QR versi 10.** Encoder bawaan mendukung link lebih panjang dan menampilkan fallback yang bisa disalin bila link melebihi kapasitas.
+- **Lima bahasa UI lagi.** Jerman, Portugis, Arab, Korea, dan Hindi bergabung dengan English, Indonesia, Spanyol, Prancis, dan Jepang. Arab memakai tata letak kanan ke kiri.
+- **Limit per endpoint.** `-rate-create`, `-rate-read`, dan `-rate-status` menetapkan kuota terpisah; nol memakai rate global.
+- **Health mendalam dan laporan CSP.** `GET /healthz?format=json` menampilkan versi, uptime, limit, dan counter. `POST /csp-report` menghitung pelanggaran kebijakan tanpa menyimpan isi laporan.
+- **Skrip tunnel.** `scripts/tunnel.sh` dan `scripts/tunnel.ps1` mengekspos server lokal lewat Cloudflare Quick Tunnel tanpa kartu.
+
+### Peningkatan
+
+- **Hash audit.** `-audit-hash` menulis hash pendek id drop ke log request, bukan kapabilitas penuhnya.
+- **Aksesibilitas.** Fokus terlihat, region status aria-live, dan shortcut Escape untuk menghapus hasil.
+- **Vektor lintas bahasa.** Tes Shamir dengan PRNG tetap membuktikan implementasi browser dan Go menghasilkan serta membaca format bagian yang sama.
+- **Cakupan tes.** Tes server, CLI, perintah penyimpanan, dan notifikasi baru menjaga cakupan total di atas ambang 60 persen.
+
+### Perbaikan bug
+
+- **Retry webhook.** Setiap retry membangun ulang body request dan menjaga tanda tangan HMAC tetap valid; backoff mengikuti context request.
+- **Limit per endpoint.** Handler create, read, dan pemilik kini memakai bucket yang dikonfigurasi, bukan bucket global.
+- **Receipt SMTP saja.** Notifikasi tetap dikirim bila SMTP menjadi satu-satunya kanal yang dikonfigurasi.
+- **Bagian batch.** Rekaman JSONL dengan `shares` kini membuat drop dengan batas baca yang sesuai.
+
+### Keterbatasan yang diketahui
+
+- **PWA bersifat opsional.** Jalankan dengan `-pwa` agar manifest dan service worker tersedia.
+- **URL tunnel berubah saat restart.** Quick Tunnel bersifat sementara dan membutuhkan server lokal yang menyala.
+- **Argon2 tidak tersedia di Web Crypto.** Proteksi passphrase tetap memakai PBKDF2-HMAC-SHA256 dengan 600.000 iterasi.
+
 ## v2.0.0 - 2026-11-27
 
 Rilis fitur besar: token kendali pemilik, drop multi-file, TTL terkonfigurasi, notifikasi dengan event, dan UI yang lebih kaya.

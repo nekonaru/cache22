@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nekonaru/cache22/internal/config"
+	"github.com/nekonaru/cache22/internal/notify"
 	"github.com/nekonaru/cache22/internal/server"
 	"github.com/nekonaru/cache22/internal/store"
 	"github.com/nekonaru/cache22/internal/telegram"
@@ -26,6 +28,16 @@ func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-version" || os.Args[1] == "version") {
 		fmt.Printf("cache22 %s\n", version)
 		return
+	}
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "check", "backup", "restore":
+			if err := runStorageCommand(os.Args[1], os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "cache22:", err)
+				os.Exit(1)
+			}
+			return
+		}
 	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "cache22:", err)
@@ -46,6 +58,7 @@ func makeWebhook(cfg config.Config, logger *slog.Logger) (*webhook.Client, error
 		logger.Info("webhook signatures enabled")
 	}
 	c.SetFormat(cfg.WebhookFormat)
+	c.SetRetries(cfg.WebhookRetries)
 	logger.Info("webhook notifications enabled", "format", cfg.WebhookFormat)
 	return c, nil
 }
@@ -90,12 +103,17 @@ func run() error {
 		logger.Info("telegram notifications enabled")
 	}
 
+	server.BuildVersion = version
 	srv := server.New(cfg, st, logger, time.Now)
 	if hook != nil {
 		srv.Webhook = hook
 	}
 	if tg != nil {
 		srv.Telegram = tg
+	}
+	if cfg.SMTPHost != "" && cfg.SMTPTo != "" {
+		srv.SMTP = &notify.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, From: cfg.SMTPFrom, To: cfg.SMTPTo, User: cfg.SMTPUser, Pass: cfg.SMTPPass, TLS: cfg.SMTPTLS}
+		logger.Info("smtp notifications enabled")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -145,4 +163,55 @@ func run() error {
 		}
 	}
 	return nil
+}
+
+// runStorageCommand implements config preflight and bbolt backup/restore.
+func runStorageCommand(cmd string, args []string) error {
+	switch cmd {
+	case "check":
+		cfg, err := config.Parse(flag.NewFlagSet("check", flag.ContinueOnError), nil)
+		if err != nil {
+			return err
+		}
+		if cfg.WebhookURL != "" {
+			if _, err := webhook.New(cfg.WebhookURL); err != nil {
+				return err
+			}
+		}
+		fmt.Println("config ok")
+		return nil
+	case "backup":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: cache22 backup <db-path> <out-path>")
+		}
+		b, err := store.NewBolt(args[0], 0)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = b.Close() }()
+		return b.Backup(args[1])
+	case "restore":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: cache22 restore <src> <dst>")
+		}
+		in, err := os.Open(args[0])
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		tmp := args[1] + ".tmp"
+		out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			_ = out.Close()
+			return err
+		}
+		if err := out.Close(); err != nil {
+			return err
+		}
+		return os.Rename(tmp, args[1])
+	}
+	return fmt.Errorf("unknown command %q", cmd)
 }
