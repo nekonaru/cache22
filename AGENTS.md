@@ -12,7 +12,7 @@
 | MIN_OS | n/a |
 | DEFAULT_BRANCH | main |
 | LICENSE | MIT |
-| UI_LANGUAGES | English, Bahasa Indonesia |
+| UI_LANGUAGES | English, Bahasa Indonesia, German, Portuguese, Arabic, Korean, Hindi, Spanish, French, Japanese |
 | VERIFICATION | local-and-ci |
 | PIPELINE | pr |
 

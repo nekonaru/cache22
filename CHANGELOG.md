@@ -2,6 +2,33 @@
 
 All notable changes to Cache22 are documented here. The English file is the source of truth; `CHANGELOG.id.md` is the Indonesian translation.
 
+## v3.1.0 - 2026-12-13
+
+Perfection release: more notification formats, live expiry countdown, safe file previews, verified backups, and a graceful notification drain.
+
+### New features
+
+- **Webhook formats.** Discord, ntfy, and Gotify join json, form, and slack in `-webhook-format`. ntfy sends a Title header; Gotify sends title, message, and priority.
+- **Expiry countdown.** The create result and owner panel show a live countdown to expiry, updated every second and cleared on undo, revoke, or expiry.
+- **File preview.** Single small images and text-like files preview in the browser before download, rendered with `textContent` or a local blob URL only.
+- **Backup verification.** `cache22 verify <db>` decodes every record; `cache22 restore` refuses a damaged source and re-verifies the destination.
+- **Architecture docs.** `docs/architecture.md`, `docs/runbook.md`, and three ADRs record components, trust boundaries, and key decisions.
+
+### Improvements
+
+- **Notification drain.** Graceful shutdown now waits for in-flight notifications up to four seconds via `ShutdownNotify`.
+- **Rate headers.** `X-RateLimit-Limit` and `X-RateLimit-Remaining` now describe the bucket that guards each endpoint.
+- **CSP worker.** `worker-src 'self'` allows the opt-in service worker without widening `script-src`.
+- **CI secret scan.** The workflow fails on tracked `.env`, database, coverage, or private-key files.
+- **Project languages.** `AGENTS.md` now lists all ten UI languages shipped since v3.0.0.
+
+### Bug fixes
+
+- **Metrics bucket.** `/metrics` now spends from the owner bucket, matching its documented quota.
+- **Backup verification.** Verify opens databases read-only and rejects foreign files missing buckets; restore verifies the temp copy before replacing the destination.
+- **Owner countdown.** Owner status countdown renders in the owner panel and stops on failure, revoke, or Escape.
+- **SMTP deadline.** Email sends carry dial and connection deadlines so shutdown draining cannot hang.
+
 ## v3.0.0 - 2026-11-29
 
 Major feature release: threshold secret sharing, owner token rotation, an offline-capable UI, structured CLI workflows, and deeper operations controls.

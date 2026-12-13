@@ -20,6 +20,18 @@ jobs:
           go-version: "1.23"
           cache: false
 
+      - name: no committed secrets or databases
+        run: |
+          if git ls-files | grep -Eq '(^|/)[^/]*\.env($|\.)|\.db(-wal|-shm)?$|coverage\.out$|(^|/)id_(rsa|ed25519|ecdsa|dsa)$|\.(pem|key)$'; then
+            echo "tracked secret or database file found"
+            git ls-files | grep -E '(^|/)[^/]*\.env($|\.)|\.db(-wal|-shm)?$|coverage\.out$|(^|/)id_(rsa|ed25519|ecdsa|dsa)$|\.(pem|key)$'
+            exit 1
+          fi
+          if git ls-files -z | xargs -0 grep -l "BEGIN \([A-Z ]*\)PRIVATE KEY" 2>/dev/null | grep -q .; then
+            echo "tracked private key material found"
+            exit 1
+          fi
+
       - name: gofmt
         run: |
           out=$(gofmt -l .)

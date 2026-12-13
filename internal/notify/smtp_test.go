@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -24,9 +25,18 @@ func TestSMTPRequiresConfig(t *testing.T) {
 		{Host: "smtp.example.com", To: "ops@example.com"},
 		{Host: "smtp.example.com", From: "bot@example.com"},
 	} {
-		if err := s.Send("subject", "body"); err == nil {
+		if err := s.Send(context.Background(), "subject", "body"); err == nil {
 			t.Fatal("incomplete SMTP config must fail")
 		}
+	}
+}
+
+func TestSMTPCancelledContext(t *testing.T) {
+	s := SMTP{Host: "127.0.0.1", Port: 1, From: "bot@example.com", To: "ops@example.com"}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.Send(ctx, "subject", "body"); err == nil {
+		t.Fatal("cancelled context must fail fast")
 	}
 }
 
