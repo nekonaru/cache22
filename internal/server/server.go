@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -95,6 +96,7 @@ type Server struct {
 	statusLimits *ratelimit.Limiter
 	notifySet    map[string]bool
 	SMTP         *notify.SMTP
+	notifyWG     sync.WaitGroup
 }
 
 func rateFor(value float64, cfg config.Config) *ratelimit.Limiter {
@@ -102,6 +104,30 @@ func rateFor(value float64, cfg config.Config) *ratelimit.Limiter {
 		value = cfg.RatePerMin
 	}
 	return ratelimit.New(value/60, cfg.Burst)
+}
+
+func rateValue(value float64, cfg config.Config) float64 {
+	if value <= 0 {
+		return cfg.RatePerMin
+	}
+	return value
+}
+
+// limitFor picks the bucket that will guard this request so the
+// X-RateLimit headers describe the quota the client actually spends.
+func (s *Server) limitFor(r *http.Request) (*ratelimit.Limiter, float64) {
+	path := r.URL.Path
+	switch {
+	case path == "/api/drops" && r.Method == http.MethodPost:
+		return s.createLimits, rateValue(s.cfg.RateCreate, s.cfg)
+	case strings.HasSuffix(path, "/read"):
+		return s.readLimits, rateValue(s.cfg.RateRead, s.cfg)
+	case strings.HasSuffix(path, "/status"), strings.HasSuffix(path, "/revoke"),
+		strings.HasSuffix(path, "/extend"), strings.HasSuffix(path, "/rotate"):
+		return s.statusLimits, rateValue(s.cfg.RateStatus, s.cfg)
+	default:
+		return s.limits, s.cfg.RatePerMin
+	}
 }
 
 func parseEvents(raw string) map[string]bool {
@@ -217,8 +243,15 @@ func (s *Server) withMiddleware(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		setSecurityHeaders(sw, nonce, s.cfg.TrustProxy)
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			sw.Header().Set("X-RateLimit-Limit", strconv.Itoa(int(s.cfg.RatePerMin)))
-			sw.Header().Set("X-RateLimit-Remaining", strconv.Itoa(s.limits.Remaining(s.clientIP(r))))
+			limiter, perMin := s.limitFor(r)
+			remaining := limiter.Remaining(s.clientIP(r))
+			// Headers are written before the handler spends its token, so
+			// report the balance the client will have after this request.
+			if remaining > 0 {
+				remaining--
+			}
+			sw.Header().Set("X-RateLimit-Limit", strconv.Itoa(int(perMin)))
+			sw.Header().Set("X-RateLimit-Remaining", strconv.Itoa(remaining))
 		}
 		if s.cfg.HSTSMaxAge > 0 {
 			sw.Header().Set("Strict-Transport-Security", "max-age="+strconv.Itoa(s.cfg.HSTSMaxAge)+"; includeSubDomains")
@@ -273,6 +306,7 @@ func setSecurityHeaders(w http.ResponseWriter, nonce string, trustProxy bool) {
 		fmt.Sprintf("script-src 'nonce-%s'", nonce),
 		fmt.Sprintf("style-src 'nonce-%s'", nonce),
 		"img-src 'self' data:",
+		"worker-src 'self'",
 		"connect-src 'self'",
 		"base-uri 'none'",
 		"form-action 'none'",
@@ -496,12 +530,8 @@ func (s *Server) icon(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
-	if !s.limits.Allow(s.clientIP(r)) {
-		s.rateLimited.Add(1)
-		w.Header().Set("Retry-After", "60")
-		writeError(w, http.StatusTooManyRequests, "rate_limited")
-		return
-	}
+	// Authenticate before spending rate budget, so unauthenticated hits
+	// cannot exhaust the owner's bucket from the same IP.
 	if s.cfg.MetricsToken == "" {
 		writeNotFound(w)
 		return
@@ -510,6 +540,12 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	want := "Bearer " + s.cfg.MetricsToken
 	if subtle.ConstantTimeCompare([]byte(provided), []byte(want)) != 1 {
 		writeNotFound(w)
+		return
+	}
+	if !s.statusLimits.Allow(s.clientIP(r)) {
+		s.rateLimited.Add(1)
+		w.Header().Set("Retry-After", "60")
+		writeError(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
@@ -764,7 +800,9 @@ func (s *Server) notify(ev webhook.Event) {
 	if ev.SentAt == "" {
 		ev.SentAt = s.now().UTC().Format(time.RFC3339)
 	}
+	s.notifyWG.Add(1)
 	go func() {
+		defer s.notifyWG.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
 		if s.Webhook != nil {
@@ -781,12 +819,29 @@ func (s *Server) notify(ev webhook.Event) {
 		}
 		if s.SMTP != nil {
 			sub, body := notify.Format(ev.Event, ev.Kind, ev.ReadsLeft, s.now())
-			if err := s.SMTP.Send(sub, body); err != nil {
+			if err := s.SMTP.Send(ctx, sub, body); err != nil {
 				s.notifyFailed.Add(1)
 				s.log.Warn("smtp: send failed", "err", err)
 			}
 		}
 	}()
+}
+
+// ShutdownNotify waits for in-flight notifications until ctx expires.
+// It reports false when the context ended first; senders are dropped.
+// Call httpServer.Shutdown first so no new notifications can start.
+func (s *Server) ShutdownNotify(ctx context.Context) bool {
+	done := make(chan struct{})
+	go func() {
+		s.notifyWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func (s *Server) statusDrop(w http.ResponseWriter, r *http.Request) {

@@ -188,6 +188,50 @@ func (b *Bolt) Backup(out string) error {
 	return b.db.View(func(tx *bolt.Tx) error { return tx.CopyFile(out, 0o600) })
 }
 
+// Verify reads every stored record and returns how many drops it holds.
+// Any undecodable record is an error, so callers can reject a damaged
+// backup instead of trusting it.
+func (b *Bolt) Verify() (int, error) {
+	if b.db == nil {
+		return 0, errors.New("store closed")
+	}
+	return countDrops(b.db)
+}
+
+// VerifyFile opens a database read-only and counts its drops. It never
+// creates buckets and never writes, so it is safe on read-only backups
+// and cannot mask a foreign or damaged file by healing it.
+func VerifyFile(path string) (int, error) {
+	db, err := bolt.Open(path, 0o600, &bolt.Options{ReadOnly: true})
+	if err != nil {
+		return 0, fmt.Errorf("open bolt %s: %w", path, err)
+	}
+	defer func() { _ = db.Close() }()
+	return countDrops(db)
+}
+
+func countDrops(db *bolt.DB) (int, error) {
+	count := 0
+	err := db.View(func(tx *bolt.Tx) error {
+		if tx.Bucket(bucketMeta) == nil {
+			return errors.New("meta bucket missing")
+		}
+		bucket := tx.Bucket(bucketDrops)
+		if bucket == nil {
+			return errors.New("drops bucket missing")
+		}
+		return bucket.ForEach(func(k, v []byte) error {
+			var rec dropRecord
+			if err := json.Unmarshal(v, &rec); err != nil {
+				return fmt.Errorf("record %s: %w", k, err)
+			}
+			count++
+			return nil
+		})
+	})
+	return count, err
+}
+
 func (b *Bolt) OwnerRotate(id string, oldHash, newHash []byte, now time.Time) bool {
 	rotated := false
 	if len(newHash) != 32 {

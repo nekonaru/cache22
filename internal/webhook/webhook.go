@@ -47,7 +47,7 @@ type Client struct {
 	hc      *http.Client
 	mu      sync.RWMutex
 	secret  string // optional HMAC signing key for receiver verification
-	format  string // json, form or slack
+	format  string // json, form, slack, discord, ntfy or gotify
 	retries int    // bounded retries after a failed send
 	resolve func(ctx context.Context, host string) ([]net.IP, error)
 }
@@ -95,9 +95,10 @@ func (c *Client) SetRetries(n int) {
 	c.retries = n
 }
 
-// SetFormat selects the request body format: json, form or slack.
+// SetFormat selects the request body format. Unknown values fall back to json.
 func (c *Client) SetFormat(format string) {
-	if format == "form" || format == "slack" {
+	switch format {
+	case "form", "slack", "discord", "ntfy", "gotify":
 		c.format = format
 		return
 	}
@@ -182,7 +183,9 @@ func (c *Client) Send(ctx context.Context, ev Event) error {
 	}
 	var body []byte
 	var contentType string
+	var titleHeader string
 	var err error
+	text := fmt.Sprintf("Cache22 %s: kind %s, %d reads left, %s (seq %d, id %s)", ev.Event, ev.Kind, ev.ReadsLeft, ev.ReadAt, ev.Sequence, ev.EventID)
 	switch c.format {
 	case "form":
 		form := url.Values{}
@@ -196,9 +199,18 @@ func (c *Client) Send(ctx context.Context, ev Event) error {
 		body = []byte(form.Encode())
 		contentType = "application/x-www-form-urlencoded"
 	case "slack":
-		text := fmt.Sprintf("Cache22 %s: kind %s, %d reads left, %s (seq %d, id %s)", ev.Event, ev.Kind, ev.ReadsLeft, ev.ReadAt, ev.Sequence, ev.EventID)
 		body, err = json.Marshal(map[string]string{"text": text})
 		contentType = "application/json"
+	case "discord":
+		body, err = json.Marshal(map[string]string{"content": text})
+		contentType = "application/json"
+	case "gotify":
+		body, err = json.Marshal(map[string]any{"title": "Cache22 " + ev.Event, "message": text, "priority": 5})
+		contentType = "application/json"
+	case "ntfy":
+		body = []byte(text)
+		contentType = "text/plain; charset=utf-8"
+		titleHeader = "Cache22 " + ev.Event
 	default:
 		body, err = json.Marshal(ev)
 		contentType = "application/json"
@@ -219,6 +231,9 @@ func (c *Client) Send(ctx context.Context, ev Event) error {
 		}
 		req.Header.Set("Content-Type", contentType)
 		req.Header.Set("User-Agent", "cache22-webhook/1.0")
+		if titleHeader != "" {
+			req.Header.Set("Title", titleHeader)
+		}
 		if secret != "" {
 			req.Header.Set("X-Cache22-Signature", signBody(secret, body))
 		}

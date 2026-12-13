@@ -112,6 +112,7 @@
 | **Per-endpoint limits** | Separate create, read and owner quotas |
 | **Config preflight** | `cache22 check` validates flags, env and webhook URL before startup |
 | **Backup and restore** | `cache22 backup <db> <out>` and `cache22 restore <src> <dst>` |
+| **Backup verification** | `cache22 verify <db>` decodes every record; restore refuses a damaged source |
 | **Notification filters** | `CACHE22_NOTIFY_EVENTS` selects which events are sent |
 | **Webhook retries** | Up to 10 bounded retries with a short backoff |
 | **SMTP receipts** | Optional email notifications through `CACHE22_SMTP_*` |
@@ -127,6 +128,8 @@
 | **Responsive** | Works on phones and desktops |
 | **Ten UI languages** | English, Indonesian, German, Portuguese, Arabic, Korean, Hindi, Spanish, French and Japanese |
 | **Accessible controls** | Visible focus, aria-live status and keyboard shortcuts |
+| **Expiry countdown** | Live countdown to expiry on the create result and owner panel |
+| **File preview** | Small images and text files preview safely before download |
 
 ---
 
@@ -293,6 +296,7 @@ Install `cloudflared`, start Cache22 locally, then run `scripts/tunnel.sh` or `s
 | `-telegram-bot-token` | `CACHE22_TELEGRAM_BOT_TOKEN` | _(empty)_ |
 | `-telegram-chat-id` | `CACHE22_TELEGRAM_CHAT_ID` | _(empty)_ |
 | `-notify-secret` | `CACHE22_NOTIFY_SECRET` | _(empty)_ |
+| `-webhook-format` | `CACHE22_WEBHOOK_FORMAT` | `json` (json, form, slack, discord, ntfy, gotify) |
 | `-notify-events` | `CACHE22_NOTIFY_EVENTS` | `drop.created,drop.read,drop.revoked,drop.expired` |
 | `-webhook-retries` | `CACHE22_WEBHOOK_RETRIES` | `2` |
 | `-rate-create` | `CACHE22_RATE_CREATE` | `0` (uses rate-per-min) |
@@ -337,6 +341,10 @@ cache22/
 |   +-- store/              # Store interface, memory and bbolt
 |   +-- telegram/           # Telegram receipts
 |   +-- webhook/            # webhook client, SSRF-guarded
++-- docs/
+|   +-- architecture.md     # components and trust boundaries
+|   +-- runbook.md          # operate, back up, troubleshoot
+|   +-- adr/                # architecture decisions
 +-- scripts/
 |   +-- tunnel.sh           # Cloudflare quick tunnel
 |   +-- tunnel.ps1          # PowerShell tunnel helper
@@ -413,7 +421,7 @@ Cache22 was built around these verified properties: encryption with AES-256-GCM 
 
 | Workflow | Purpose |
 |----------|---------|
-| `ci.yml` | `gofmt`, `go vet`, `go test -race`, build server and CLI, Docker image build |
+| `ci.yml` | Secret scan, `gofmt`, `go vet`, `go test -race`, coverage gate, build server and CLI, Docker image build |
 
 CI runs on push to `main`, on pull requests and on `v*` tags.
 

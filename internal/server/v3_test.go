@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -136,8 +137,10 @@ func TestSMTPOnlyNotifications(t *testing.T) {
 	s.SMTP = &notify.SMTP{Host: "127.0.0.1", Port: 1, From: "bot@example.com", To: "ops@example.com"}
 	s.notifySet = map[string]bool{"drop.read": true}
 	s.notify(webhookEvent("drop.read"))
-	for i := 0; i < 50 && !strings.Contains(buf.String(), "smtp: send failed"); i++ {
-		time.Sleep(5 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if !s.ShutdownNotify(ctx) {
+		t.Fatal("notification did not finish")
 	}
 	if !strings.Contains(buf.String(), "smtp: send failed") {
 		t.Fatalf("SMTP-only notification was skipped: %s", buf.String())

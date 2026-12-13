@@ -298,6 +298,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 1.8 20.2h20.4L12 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.15" fill="currentColor"/></svg>
           <span id="resultWarn" data-i18n="result_warn">Simpan link ini sekarang  -  kamu tidak akan bisa melihatnya lagi. Fragmen (#…) tidak pernah dikirim ke server.</span>
         </div>
+        <p class="hint" id="expiryCountdown" aria-live="off" hidden></p>
         <button class="btn ghost" id="undoBtn" data-i18n="undo">Urungkan</button>
         <button class="btn ghost" id="againBtn" data-i18n="create_another">Buat rahasia lain</button>
       </div>
@@ -308,6 +309,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
         <button class="btn ghost" id="extendBtn" data-i18n="extend_btn">Extend 24h</button>
         <button class="btn ghost" id="rotateBtn" data-i18n="rotate_btn">Rotate token</button>
         <p class="hint" id="ownerOut" aria-live="polite"></p>
+        <p class="hint" id="ownerCountdown" aria-live="off" hidden></p>
         <p class="hint" id="rotateOut" aria-live="polite" hidden></p>
       </div>
       <p class="hint form-error" id="createError" role="alert"></p>
@@ -337,6 +339,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
       <pre class="secret-out" id="secretOut" tabindex="0"></pre>
       <div class="file-out" id="fileOut">
         <p class="file-out-name" id="fileOutName"></p>
+        <div id="filePreview" hidden></div>
         <button class="btn" id="downloadBtn" data-i18n="download_btn">Unduh file</button>
       </div>
       <div id="doneRow" class="done-row">
@@ -816,6 +819,40 @@ const shareLinksWrap=$('shareLinksWrap'), shareLinks=$('shareLinks'), shareCopyR
 const MAX_TEXT=65536, MAX_FILE=2*1024*1024;
 let chosenFiles=[], busy=false, currentLink='';
 const ownerBox=$('ownerBox'), ownerOut=$('ownerOut'), rotateOut=$('rotateOut');
+const expiryCountdown=$('expiryCountdown');
+const ownerCountdown=$('ownerCountdown');
+let countdownTimer=null;
+function formatRemaining(ms){
+  if(ms<=0) return '0:00';
+  const total=Math.floor(ms/1000);
+  const pad=n=>String(n).padStart(2,'0');
+  const days=Math.floor(total/86400), hours=Math.floor(total%86400/3600), mins=Math.floor(total%3600/60), secs=total%60;
+  return days>0 ? days+'d '+pad(hours)+':'+pad(mins)+':'+pad(secs) : pad(hours)+':'+pad(mins)+':'+pad(secs);
+}
+function hideCountdowns(){
+  expiryCountdown.hidden=true; expiryCountdown.textContent='';
+  ownerCountdown.hidden=true; ownerCountdown.textContent='';
+}
+function stopCountdown(){
+  if(countdownTimer){ clearInterval(countdownTimer); countdownTimer=null; }
+  hideCountdowns();
+}
+function startCountdown(iso, target){
+  const end=Date.parse(iso||'');
+  if(!end){ stopCountdown(); return; }
+  stopCountdown();
+  const el=target||expiryCountdown;
+  const tick=()=>{
+    const remaining=end-Date.now();
+    if(remaining<=0){ stopCountdown(); return; }
+    const text=T.expired_in+' '+formatRemaining(remaining);
+    el.textContent=text; el.hidden=false;
+    const other=el===expiryCountdown?ownerCountdown:expiryCountdown;
+    other.textContent=text;
+  };
+  tick();
+  if(end>Date.now()) countdownTimer=setInterval(tick,1000);
+}
 
 function syncSharesOptions(){
   const m=parseInt(thresholdSel.value,10);
@@ -891,6 +928,7 @@ splitToggle.addEventListener('change', ()=>{
 thresholdSel.addEventListener('change', syncSharesOptions);
 $('copyBtn').addEventListener('click', ()=>{ if(currentLink) copyText(currentLink, T.link_copied); });
 $('againBtn').addEventListener('click', ()=>{
+  stopCountdown();
   resultBox.style.display='none'; qrBox.style.display='none';
   shareLinksWrap.hidden=true; shareLinks.value=''; shareCopyRow.innerHTML='';
   secretText.value=''; clearFiles(); passphrase.value=''; passConfirm.value='';
@@ -1081,6 +1119,7 @@ createBtn.addEventListener('click', async ()=>{
       shareLinksWrap.hidden=true; shareLinks.value=''; shareCopyRow.innerHTML='';
     }
     resultBox.style.display='block'; qrBox.style.display='none'; resultLink.focus(); resultLink.select();
+    startCountdown(data.expires_at);
   }catch(err){ createError.textContent=(err&&err.message==='rate_limited')?T.rate_limited:T.create_fail; createError.style.display='block'; }
   finally{ busy=false; refreshCreateState(); }
 });
@@ -1146,7 +1185,34 @@ if(fragmentShareToken) registerShare(fragmentShareToken);
 
 const revealBtn=$('revealBtn'), revealPane=$('revealPane'), passPromptWrap=$('passPromptWrap'), revealPassphrase=$('revealPassphrase');
 const secretOut=$('secretOut'), doneRow=$('doneRow'), copySecretBtn=$('copySecretBtn');
-const fileOut=$('fileOut'), fileOutName=$('fileOutName'), downloadBtn=$('downloadBtn');
+const fileOut=$('fileOut'), fileOutName=$('fileOutName'), downloadBtn=$('downloadBtn'), filePreview=$('filePreview');
+let previewURL=null;
+function clearPreview(){
+  if(previewURL){ URL.revokeObjectURL(previewURL); previewURL=null; }
+  filePreview.textContent=''; filePreview.hidden=true;
+}
+function renderPreview(data, name){
+  clearPreview();
+  const lower=String(name||'').toLowerCase();
+  const ext=lower.indexOf('.')>=0 ? lower.split('.').pop() : '';
+  const imageTypes={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp'};
+  const textExts=['txt','md','log','json','csv','xml','yml','yaml','ini','conf','sh','py','js','ts','go','c','h','java','rs','sql'];
+  if(imageTypes[ext] && data.length<=2*1024*1024){
+    const blob=new Blob([data],{type:imageTypes[ext]});
+    previewURL=URL.createObjectURL(blob);
+    const img=document.createElement('img');
+    img.src=previewURL; img.alt=name;
+    img.style.maxWidth='100%'; img.style.height='auto'; img.style.borderRadius='8px';
+    filePreview.appendChild(img); filePreview.hidden=false;
+  }else if(textExts.indexOf(ext)>=0){
+    const pre=document.createElement('pre');
+    const text=utf8dec.decode(data.subarray(0,8192));
+    pre.textContent=text+(data.length>8192?'\n...':'');
+    pre.style.whiteSpace='pre-wrap'; pre.style.wordBreak='break-word'; pre.style.textAlign='left';
+    pre.style.maxHeight='320px'; pre.style.overflow='auto'; pre.style.fontSize='13px';
+    filePreview.appendChild(pre); filePreview.hidden=false;
+  }
+}
 const errorBox=$('errorBox');
 const shamirBox=$('shamirBox'), shamirProgress=$('shamirProgress');
 const shareInput=$('shareInput'), addShareBtn=$('addShareBtn'), combineBtn=$('combineBtn');
@@ -1154,6 +1220,7 @@ let revealedFile=null, revealedText=null, revealedFiles=[], revealedFileName='fi
 let shamirThreshold=0;
 function unlockRevealBtn(){ revealBusy=false; revealBtn.disabled=false; }
 function showError(){
+  clearPreview();
   revealPane.style.display='none'; passPromptWrap.style.display='none';
   secretOut.style.display='none'; doneRow.style.display='none'; fileOut.style.display='none';
   errorBox.style.display='block'; unlockRevealBtn();
@@ -1161,13 +1228,16 @@ function showError(){
 function renderSecret(env){
   if(env.v===1 && env.kind==='file'){
     revealedFile=b64uDecode(env.data); revealedFileName=env.name||'download';
+    renderPreview(revealedFile, revealedFileName);
     fileOutName.textContent=revealedFileName+' · '+Math.ceil(revealedFile.length/1024)+' KB';
     revealPane.style.display='none'; fileOut.style.display='block'; doneRow.style.display='none';
   }else if(env.v===2 && env.files && env.files.length){
+    clearPreview();
     revealedFiles=env.files.map(f=>({name:f.name,data:b64uDecode(f.data)}));
     fileOutName.textContent=revealedFiles.map(f=>f.name).join(', ')+' · '+Math.ceil(revealedFiles.reduce((n,f)=>n+f.data.length,0)/1024)+' KB';
     revealPane.style.display='none'; fileOut.style.display='block'; doneRow.style.display='none';
   }else{
+    clearPreview();
     revealedText = utf8dec.decode(b64uDecode(env.data));
     secretOut.textContent = revealedText;
     revealPane.style.display='none'; secretOut.style.display='block'; doneRow.style.display='flex';
@@ -1259,6 +1329,7 @@ downloadBtn.addEventListener('click', ()=>{
   }
 });
 $('undoBtn').addEventListener('click', ()=>{
+  stopCountdown();
   resultBox.style.display='none'; qrBox.style.display='none';
   if(pendingData){ secretText.value=''; clearFiles(); }
   else if(lastRevealedAt && Date.now()-lastRevealedAt<10000){
@@ -1271,9 +1342,13 @@ $('undoBtn').addEventListener('click', ()=>{
 
 function ownerHeaders(){const token=window.__cache22OwnerToken||'';return token?{'Authorization':'Bearer '+token}:{};}
 function ownerAPI(method,path,body){const id=(currentLink.match(/\/d\/([A-Za-z0-9_-]{22})/)||[])[1];if(!id||!ownerHeaders().Authorization)return Promise.resolve(null);return fetch('/api/drops/'+id+path,{method,headers:Object.assign({'Content-Type':'application/json'},ownerHeaders()),body:body?JSON.stringify(body):undefined});}
-$('statusBtn').addEventListener('click',async()=>{const r=await ownerAPI('GET','/status');ownerBox.style.display='block';ownerOut.textContent=r?('HTTP '+r.status):'owner token unavailable';});
-$('revokeBtn').addEventListener('click',async()=>{const r=await ownerAPI('POST','/revoke');ownerOut.textContent=r?('HTTP '+r.status):'owner token unavailable';});
-$('extendBtn').addEventListener('click',async()=>{const r=await ownerAPI('POST','/extend',{ttl:'24h'});ownerOut.textContent=r?('HTTP '+r.status):'owner token unavailable';});
+async function ownerJSON(r){
+  if(!r) return null;
+  try{ return await r.json(); }catch(_){ return null; }
+}
+$('statusBtn').addEventListener('click',async()=>{const r=await ownerAPI('GET','/status');ownerBox.style.display='block';const body=await ownerJSON(r);ownerOut.textContent=r?('HTTP '+r.status):'owner token unavailable';if(body&&body.expires_at) startCountdown(body.expires_at, ownerCountdown); else stopCountdown();});
+$('revokeBtn').addEventListener('click',async()=>{const r=await ownerAPI('POST','/revoke');ownerOut.textContent=r?('HTTP '+r.status):'owner token unavailable';if(r&&r.ok) stopCountdown();});
+$('extendBtn').addEventListener('click',async()=>{const r=await ownerAPI('POST','/extend',{ttl:'24h'});const body=await ownerJSON(r);ownerOut.textContent=r?('HTTP '+r.status):'owner token unavailable';if(body&&body.expires_at) startCountdown(body.expires_at, ownerCountdown); else stopCountdown();});
 $('rotateBtn').addEventListener('click',async()=>{
   const r=await ownerAPI('POST','/rotate');
   if(!r){ ownerOut.textContent=T.rotate_fail; return; }
@@ -1294,6 +1369,8 @@ refreshCreateState();
 updateMutualHint();
 syncSharesOptions();
 function clearRevealedResult(){
+  stopCountdown();
+  clearPreview();
   secretOut.textContent=''; secretOut.style.display='none';
   fileOut.style.display='none'; doneRow.style.display='none'; errorBox.style.display='none';
   revealedText=null; revealedFile=null; revealedFiles=[]; pendingData=null;
@@ -1310,7 +1387,6 @@ document.addEventListener('keydown',(e)=>{
   }
 });
 const ttlSelNow=$('ttlSel'); if(ttlSelNow){ ttlSelNow.addEventListener('change',()=>{ const s=ttlSelNow.options[ttlSelNow.selectedIndex]; if(s) ttlSelNow.setAttribute('data-expiry', s.value); }); }
-// countdown display uses expires_at if the server embeds it in data attributes later; kept local for now
 
 /* PWA is opt-in. Server can set data-pwa="true" or window.__PWA_ENABLED__.
    No service worker is registered by default. */

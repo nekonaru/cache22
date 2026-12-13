@@ -112,6 +112,7 @@
 | **Limit per endpoint** | Kuota terpisah untuk create, read, dan endpoint pemilik |
 | **Pemeriksaan config** | `cache22 check` memvalidasi flag, env, dan URL webhook sebelum start |
 | **Backup dan restore** | `cache22 backup <db> <out>` dan `cache22 restore <src> <dst>` |
+| **Verifikasi backup** | `cache22 verify <db>` mendekode setiap record; restore menolak sumber yang rusak |
 | **Filter notifikasi** | `CACHE22_NOTIFY_EVENTS` memilih event yang dikirim |
 | **Retry webhook** | Hingga 10 retry terbatas dengan backoff singkat |
 | **Receipt SMTP** | Notifikasi email opsional lewat `CACHE22_SMTP_*` |
@@ -127,6 +128,8 @@
 | **Responsif** | Berjalan di ponsel dan desktop |
 | **Sepuluh bahasa UI** | English, Indonesia, Jerman, Portugis, Arab, Korea, Hindi, Spanyol, Prancis, dan Jepang |
 | **Kontrol aksesibel** | Fokus terlihat, status aria-live, dan shortcut keyboard |
+| **Hitung mundur kedaluwarsa** | Hitung mundur live menuju kedaluwarsa pada hasil create dan panel pemilik |
+| **Pratinjau file** | Gambar kecil dan file teks terpratinjau dengan aman sebelum unduhan |
 
 ---
 
@@ -293,6 +296,7 @@ Pasang `cloudflared`, jalankan Cache22 di lokal, lalu jalankan `scripts/tunnel.s
 | `-telegram-bot-token` | `CACHE22_TELEGRAM_BOT_TOKEN` | _(kosong)_ |
 | `-telegram-chat-id` | `CACHE22_TELEGRAM_CHAT_ID` | _(kosong)_ |
 | `-notify-secret` | `CACHE22_NOTIFY_SECRET` | _(kosong)_ |
+| `-webhook-format` | `CACHE22_WEBHOOK_FORMAT` | `json` (json, form, slack, discord, ntfy, gotify) |
 | `-notify-events` | `CACHE22_NOTIFY_EVENTS` | `drop.created,drop.read,drop.revoked,drop.expired` |
 | `-webhook-retries` | `CACHE22_WEBHOOK_RETRIES` | `2` |
 | `-rate-create` | `CACHE22_RATE_CREATE` | `0` (pakai rate-per-min) |
@@ -337,6 +341,10 @@ cache22/
 |   +-- store/              # antarmuka Store, memori, dan bbolt
 |   +-- telegram/           # receipt Telegram
 |   +-- webhook/            # client webhook, anti-SSRF
++-- docs/
+|   +-- architecture.md     # komponen dan batas kepercayaan
+|   +-- runbook.md          # operasikan, backup, atasi masalah
+|   +-- adr/                # keputusan arsitektur
 +-- scripts/
 |   +-- tunnel.sh           # quick tunnel Cloudflare
 |   +-- tunnel.ps1          # helper tunnel PowerShell
@@ -413,7 +421,7 @@ Cache22 dibangun di atas properti terverifikasi ini: enkripsi AES-256-GCM di per
 
 | Workflow | Fungsi |
 |----------|--------|
-| `ci.yml` | `gofmt`, `go vet`, `go test -race`, build server dan CLI, build Docker image |
+| `ci.yml` | Pemindaian rahasia, `gofmt`, `go vet`, `go test -race`, ambang coverage, build server dan CLI, build Docker image |
 
 CI berjalan pada push ke `main`, pada pull request, dan pada tag `v*`.
 

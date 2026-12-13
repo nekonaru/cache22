@@ -2,6 +2,33 @@
 
 Semua perubahan penting di Cache22 didokumentasikan di sini. `CHANGELOG.md` (English) adalah sumber kebenaran; berkas ini terjemahan Indonesia.
 
+## v3.1.0 - 2026-12-13
+
+Rilis penyempurnaan: lebih banyak format notifikasi, hitung mundur kedaluwarsa live, pratinjau file aman, backup terverifikasi, dan drain notifikasi yang graceful.
+
+### Fitur baru
+
+- **Format webhook.** Discord, ntfy, dan Gotify bergabung dengan json, form, dan slack di `-webhook-format`. ntfy mengirim header Title; Gotify mengirim title, message, dan priority.
+- **Hitung mundur kedaluwarsa.** Hasil create dan panel pemilik menampilkan hitung mundur live menuju kedaluwarsa, diperbarui setiap detik dan dibersihkan saat undo, revoke, atau kedaluwarsa.
+- **Pratinjau file.** Gambar kecil dan file teks tunggal terpratinjau di browser sebelum unduhan, dirender hanya dengan `textContent` atau blob URL lokal.
+- **Verifikasi backup.** `cache22 verify <db>` mendekode setiap record; `cache22 restore` menolak sumber yang rusak dan memverifikasi ulang tujuan.
+- **Dokumen arsitektur.** `docs/architecture.md`, `docs/runbook.md`, dan tiga ADR mencatat komponen, batas kepercayaan, dan keputusan kunci.
+
+### Peningkatan
+
+- **Drain notifikasi.** Shutdown graceful kini menunggu notifikasi berjalan hingga empat detik lewat `ShutdownNotify`.
+- **Header rate limit.** `X-RateLimit-Limit` dan `X-RateLimit-Remaining` kini menggambarkan bucket penjaga setiap endpoint.
+- **Worker CSP.** `worker-src 'self'` mengizinkan service worker opsional tanpa memperluas `script-src`.
+- **Pemindaian rahasia CI.** Workflow gagal bila ada file `.env`, database, coverage, atau private key yang terlacak.
+- **Bahasa proyek.** `AGENTS.md` kini mencantumkan sepuluh bahasa UI yang dikirim sejak v3.0.0.
+
+### Perbaikan bug
+
+- **Bucket metrik.** `/metrics` kini memakai bucket pemilik, sesuai kuotanya yang terdokumentasi.
+- **Verifikasi backup.** Verify membuka database secara read-only dan menolak file asing tanpa bucket; restore memverifikasi salinan temp sebelum mengganti tujuan.
+- **Countdown pemilik.** Countdown status pemilik tampil di panel pemilik dan berhenti saat gagal, revoke, atau Escape.
+- **Deadline SMTP.** Pengiriman email membawa deadline dial dan koneksi agar drain saat shutdown tidak menggantung.
+
 ## v3.0.0 - 2026-11-29
 
 Rilis fitur besar: pembagian rahasia ambang, rotasi token pemilik, UI yang bisa dipakai offline, alur CLI terstruktur, dan kontrol operasional yang lebih dalam.

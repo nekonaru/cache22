@@ -31,7 +31,7 @@ type Config struct {
 	HSTSMaxAge     int     // HSTS max-age in seconds, 0 disables (env CACHE22_HSTS_MAX_AGE)
 	RequireOrigin  bool    // require matching Origin header on browser POSTs (env CACHE22_REQUIRE_ORIGIN)
 	MetricsToken   string  // bearer token for /metrics (env CACHE22_METRICS_TOKEN)
-	WebhookFormat  string  // json, form or slack (env CACHE22_WEBHOOK_FORMAT)
+	WebhookFormat  string  // json, form, slack, discord, ntfy or gotify (env CACHE22_WEBHOOK_FORMAT)
 	NotifyEvents   string  // comma separated read receipts to emit (env CACHE22_NOTIFY_EVENTS)
 	WebhookRetries int     // bounded retries per failed webhook send (env CACHE22_WEBHOOK_RETRIES)
 	RateCreate     float64 // per-IP create rate per minute (env CACHE22_RATE_CREATE)
@@ -139,7 +139,7 @@ func Parse(fs *flag.FlagSet, args []string) (Config, error) {
 	fs.IntVar(&c.HSTSMaxAge, "hsts-max-age", envInt("CACHE22_HSTS_MAX_AGE", 0), "HSTS max-age in seconds; 0 disables (env CACHE22_HSTS_MAX_AGE)")
 	fs.BoolVar(&c.RequireOrigin, "require-origin", envBool("CACHE22_REQUIRE_ORIGIN", false), "require matching Origin header on browser POSTs (env CACHE22_REQUIRE_ORIGIN)")
 	fs.StringVar(&c.MetricsToken, "metrics-token", "", "bearer token for /metrics (env CACHE22_METRICS_TOKEN)")
-	fs.StringVar(&c.WebhookFormat, "webhook-format", envStr("CACHE22_WEBHOOK_FORMAT", "json"), "webhook body format: json, form or slack (env CACHE22_WEBHOOK_FORMAT)")
+	fs.StringVar(&c.WebhookFormat, "webhook-format", envStr("CACHE22_WEBHOOK_FORMAT", "json"), "webhook body format: json, form, slack, discord, ntfy or gotify (env CACHE22_WEBHOOK_FORMAT)")
 	fs.StringVar(&c.NotifyEvents, "notify-events", envStr("CACHE22_NOTIFY_EVENTS", "drop.created,drop.read,drop.revoked,drop.expired"), "comma separated receipt events to emit (env CACHE22_NOTIFY_EVENTS)")
 	fs.IntVar(&c.WebhookRetries, "webhook-retries", envInt("CACHE22_WEBHOOK_RETRIES", 2), "retries per failed webhook send (env CACHE22_WEBHOOK_RETRIES)")
 	fs.Float64Var(&c.RateCreate, "rate-create", envFloat("CACHE22_RATE_CREATE", 0), "create rate per IP per minute; 0 uses rate-per-min (env CACHE22_RATE_CREATE)")
@@ -187,9 +187,9 @@ func Parse(fs *flag.FlagSet, args []string) (Config, error) {
 		}
 	}
 	switch c.WebhookFormat {
-	case "json", "form", "slack":
+	case "json", "form", "slack", "discord", "ntfy", "gotify":
 	default:
-		return Config{}, fmt.Errorf("webhook-format must be json, form or slack")
+		return Config{}, fmt.Errorf("webhook-format must be json, form, slack, discord, ntfy or gotify")
 	}
 	if c.WebhookRetries < 0 || c.WebhookRetries > 10 {
 		return Config{}, fmt.Errorf("webhook-retries must be 0-10")
